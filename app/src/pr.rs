@@ -89,13 +89,37 @@ fn clean(body: &str) -> String {
             s.replace_range(a..a + b + close.len(), "");
         }
     }
-    let s = s.trim();
-    if s.chars().count() > 700 {
-        let cut: String = s.chars().take(700).collect();
-        format!("{}…", cut.trim_end())
+    s.trim().to_string()
+}
+
+/// How much of a long comment shows before "Show all".
+const FOLD: usize = 1500;
+
+/// A comment's text in full. A very long one (a bot report) shows its first paragraphs and a
+/// Show all button; nothing is ever cut without a way to read the rest.
+fn comment_md(s: &State, id: u64, body: &str, k: &Kit) -> El {
+    let text = clean(body);
+    let long = text.len() > FOLD + 300;
+    let open = s.expanded.contains(&id);
+    let shown = if long && !open {
+        // Cut at a paragraph break, so Markdown such as a code block isn't split mid-way.
+        let mut end = FOLD;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        let cut = text[..end].rfind("\n\n").filter(|i| *i > FOLD / 3).unwrap_or(end);
+        text[..cut].trim_end().to_string()
     } else {
-        s.to_string()
+        text.clone()
+    };
+    let mut out = col().w_full().gap(6.0).child(Markdown::new(shown).build(k));
+    if long {
+        let more = text.lines().count().saturating_sub(text[..text.len().min(FOLD)].lines().count());
+        let label = if open { "Show less".to_string() } else { format!("Show all · {more} more lines") };
+        out = out.child(row().child(Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Mini)
+            .on_press(move |s: &mut State| if !s.expanded.remove(&id) { s.expanded.insert(id); }).build(k)));
     }
+    out
 }
 
 /// The comment you're writing, in the diff under its lines, as next-step does it.
@@ -131,7 +155,7 @@ fn thread(s: &State, top: &Comment, comments: &[Comment], k: &Kit) -> (El, El) {
         let opener = if is_bot(&top.author) && !s.show_bots {
             text(gist(&top.body)).font(k.ty.text_small).color(c.text_muted).wrap()
         } else {
-            Markdown::new(clean(&top.body)).build(k)
+            comment_md(s, top.id, &top.body, k)
         };
         let mut body = col().w_full().gap(10.0).child(opener);
         if let Some(d) = editing(s, top.id) {
@@ -140,7 +164,7 @@ fn thread(s: &State, top: &Comment, comments: &[Comment], k: &Kit) -> (El, El) {
         for r in &replies {
             let text = match editing(s, r.id) {
                 Some(d) => editor(&d.edit, 4, "Save", k),
-                None => Markdown::new(clean(&r.body)).build(k),
+                None => comment_md(s, r.id, &r.body, k),
             };
             body = body.child(col().w_full().gap(4.0).pl(10.0).border_sides([0.0, 0.0, 0.0, 1.0], c.border_weak)
                 .child(row().w_full().gap(8.0).center_y().child(small(r.author.clone(), k, c.text_muted)).child(el().grow(1.0)).child(edit_button(s, r, Place::Line, k)))
@@ -920,7 +944,7 @@ fn event(c: &Comment, s: &State, k: &Kit) -> El {
     if let Some(d) = editing(s, c.id) {
         e = e.child(col().w_full().pl(28.0).child(editor(&d.edit, 4, "Save", k)));
     } else if !c.body.trim().is_empty() {
-        e = e.child(col().w_full().pl(28.0).child(Markdown::new(clean(&c.body)).build(k)));
+        e = e.child(col().w_full().pl(28.0).child(comment_md(s, c.id, &c.body, k)));
     }
     e
 }

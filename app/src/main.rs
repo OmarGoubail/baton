@@ -173,6 +173,8 @@ pub struct State {
     pub peek: bool,
     /// An image or video from the description, open large in a floating window, by its URL.
     pub media: Option<String>,
+    /// Long comments opened with Show all, by id.
+    pub expanded: HashSet<u64>,
     pub ask: Option<AskChat>,
     /// ?: the keys this screen takes.
     pub help: bool,
@@ -1058,6 +1060,7 @@ fn init() -> State {
         show_desc: true,
         peek: false,
         media: None,
+        expanded: HashSet::new(),
         ask: None,
         hovered: 0,
         help: false,
