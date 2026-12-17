@@ -836,8 +836,24 @@ impl State {
     pub fn jump_to_comment(&mut self, id: u64, tx: &mut Tx) {
         let Some(d) = self.detail.as_ref().filter(|d| d.pr == self.diff_for) else { return };
         let line = d.comments.iter().find(|c| c.id == id).filter(|c| pr::placed(self, c)).map(|c| (c.path.clone(), c.line, c.author.clone()));
+        // An outdated thread whose file is in the diff sits at the top of that file.
+        let outdated = d.comments.iter().find(|c| c.id == id && c.line == 0).and_then(|c| pr::file_top(&self.diff, &c.path).map(|at| (at, c.author.clone())));
+        if let Some(((f, at), author)) = outdated {
+            let bot = pr::is_bot(&author);
+            if !self.show_comments || (bot && !self.show_bots) {
+                self.show_comments = true;
+                self.show_bots |= bot;
+                self.refresh_notes();
+            }
+            self.show_desc = false;
+            self.diff.scroll_to_line(f, at, tx);
+            if let Some(p) = self.diff.files().get(f).map(|x| x.path().to_string()) {
+                self.files.select(&p);
+            }
+            return;
+        }
         if let Some((path, line, author)) = line {
-            let bot = author.ends_with("[bot]");
+            let bot = pr::is_bot(&author);
             if !self.show_comments || (bot && !self.show_bots) {
                 self.show_comments = true;
                 self.show_bots |= bot;

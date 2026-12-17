@@ -41,7 +41,7 @@ pub fn file_tree(d: &DiffState) -> TreeModel<FileNode<FileRow>> {
     m
 }
 
-fn is_bot(login: &str) -> bool {
+pub fn is_bot(login: &str) -> bool {
     login.ends_with("[bot]") || login == "coderabbitai" || login.ends_with("-bot")
 }
 
@@ -61,8 +61,22 @@ pub fn annotations(d: &DiffState, brief: Option<&Brief>, comments: &[Comment], s
                 out.push(Annotation::new(f, LineRef::new(Side::New, c.line), format!("c-{}", c.id)));
             }
         }
+        // An outdated thread has no line in this diff, so it shows at the top of its file.
+        for c in comments.iter().filter(|c| c.reply_to == 0 && c.line == 0 && (show_bots || human_thread(c, comments))) {
+            if let Some((f, at)) = file_top(d, &c.path) {
+                out.push(Annotation::new(f, at, format!("o-{}", c.id)));
+            }
+        }
     }
     out
+}
+
+/// The first line a file shows in the diff, where its outdated threads go.
+pub fn file_top(d: &DiffState, path: &str) -> Option<(usize, LineRef)> {
+    let f = d.file_index(path).or_else(|| d.files().iter().position(|x| x.path().ends_with(path) || path.ends_with(x.path())))?;
+    let h = d.files()[f].hunks.first()?;
+    let at = if h.new_count > 0 { LineRef::new(Side::New, h.new_start.max(1)) } else { LineRef::new(Side::Old, h.old_start.max(1)) };
+    Some((f, at))
 }
 
 /// A comment's text without bot boilerplate: HTML comments and `<details>` blocks go, and long
@@ -161,6 +175,17 @@ fn note(s: &State, a: &Annotation, k: &Kit) -> El {
         let (head, body) = thread(s, top, comments, k);
         return shell(c.info.icon, head, body);
     }
+    if let Some(id) = a.id.strip_prefix("o-").and_then(|n| n.parse::<u64>().ok()) {
+        let comments = s.detail.as_ref().map(|d| d.comments.as_slice()).unwrap_or_default();
+        let Some(top) = comments.iter().find(|x| x.id == id) else { return el() };
+        let (head, body) = thread(s, top, comments, k);
+        let head = row().w_full().gap(8.0).center_y()
+            .child(Badge::new("Outdated").variant(BadgeVariant::Subtle).build(k))
+            .child(small("on this file; a later push changed its lines", k, c.text_faint))
+            .child(el().w(4.0))
+            .child(head.grow(1.0));
+        return shell(c.text_faint, head, body);
+    }
     let n: usize = a.id.trim_start_matches("look-").parse().unwrap_or(0);
     let body = s.briefs.get(&s.diff_for).and_then(|b| b.looks.get(n)).map_or(String::new(), |l| l.note.clone());
     shell(pod_color(), text(format!("AI brief · look {}", n + 1)).font(k.ty.small_medium).color(pod_color()), text(body).font(k.ty.ui).color(c.text_base).wrap())
@@ -235,7 +260,7 @@ fn top_bar(s: &State, i: &Item, k: &Kit, inset: f32) -> El {
             baton_core::db::set_setting("diff_mode", if n == 1 { "split" } else { "unified" });
         })
         .build(k);
-    let n_comments = s.diff.annotations().iter().filter(|a| a.id.starts_with("c-")).count();
+    let n_comments = s.diff.annotations().iter().filter(|a| a.id.starts_with("c-") || a.id.starts_with("o-")).count();
     // The description opens with the title, so the bar shows it only once that has scrolled
     // away, as Graphite does; clicking it brings the description back.
     let title = if s.show_desc && s.intro_scroll < TITLE_H {
@@ -665,13 +690,33 @@ fn comments_tab(s: &State, k: &Kit) -> El {
     }
     rows.sort_by(|a, b| a.0.cmp(&b.0));
     if rows.is_empty() {
-        return col().padding(18.0).child(small(if s.show_bots { "No comments yet." } else { "No comments from people yet. ⇧B shows bot comments." }, k, c.text_faint));
+        return col().w_full().gap(8.0).padding(12.0).child(bots_row(s, k)).child(small("No comments yet.", k, c.text_faint).px(4.0));
     }
-    let mut list = col().w_full().gap(8.0).padding(12.0);
+    let mut list = col().w_full().gap(8.0).padding(12.0).child(bots_row(s, k));
     for (_, r) in rows {
         list = list.child(r);
     }
     list
+}
+
+/// Bot comments are hidden or shown, always in sight, with the button that flips it (⇧B).
+fn bots_row(s: &State, k: &Kit) -> El {
+    let c = &k.c;
+    let hidden = s.detail.as_ref().filter(|d| d.pr == s.diff_for).map_or(0, |d| {
+        d.comments.iter().filter(|x| x.reply_to == 0 && !human_thread(x, &d.comments)).count() + d.conversation.iter().filter(|x| is_bot(&x.author)).count()
+    });
+    let (line, button) = if s.show_bots {
+        ("Showing bot comments".to_string(), "Hide bots")
+    } else if hidden == 0 {
+        ("No bot comments".to_string(), "Show bots")
+    } else {
+        (format!("Hiding {hidden} bot {}", if hidden == 1 { "comment" } else { "comments" }), "Show bots")
+    };
+    row().w_full().gap(8.0).px(10.0).py(6.0).center_y().radius(k.radius.md).fill(c.layer_01)
+        .child(text("⚙").font(k.ty.small).color(c.text_faint))
+        .child(small(line, k, c.text_muted).grow(1.0).truncate().shrink())
+        .child(crate::home::key_hint("⇧B", k))
+        .child(Button::new(button).variant(ButtonVariant::Ghost).control_size(ControlSize::Mini).on_press(|s: &mut State| s.toggle_comments(true)).build(k))
 }
 
 /// How many comments the Comments tab lists.
