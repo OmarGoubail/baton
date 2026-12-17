@@ -975,7 +975,15 @@ fn body_view(s: &State, body: &str, k: &Kit) -> El {
     let videos = video_urls(body);
     let md = |text: String| {
         let images = s.images.clone();
-        Markdown::new(text).images(move |src| images.get(src).cloned()).on_link(|_: &mut State, url: &str| baton_core::act::open(url)).build(k)
+        Markdown::new(text)
+            .images(move |src| images.get(src).cloned())
+            // A click opens the picture large in a floating window.
+            .image_frame(|e, f| {
+                let src = f.src.to_string();
+                e.help("Click to enlarge").on_press(move |s: &mut State| s.media = Some(src.clone()))
+            })
+            .on_link(|_: &mut State, url: &str| baton_core::act::open(url))
+            .build(k)
     };
     let mut out = col().w_full().gap(12.0);
     let mut chunk = String::new();
@@ -993,8 +1001,15 @@ fn body_view(s: &State, body: &str, k: &Kit) -> El {
             Some(Some(p)) => {
                 let (w, h) = p.natural_size().unwrap_or((16, 9));
                 let toggle = |p: &rune::Player| { let p = p.clone(); move |_: &mut State| if p.is_playing() { p.pause() } else { p.play() } };
+                // A click on the picture opens it large and plays it; the controls stay below.
+                let (open, play) = (url.clone(), p.clone());
                 col().w_full().max_w(760.0).gap(6.0)
-                    .child(el().w_full().h(760.0 * h as f32 / w.max(1) as f32).radius(k.radius.md).fill(c.layer_01).video(p, rune::SurfaceFit::Fit).on_press(toggle(p)))
+                    .child(el().w_full().h(760.0 * h as f32 / w.max(1) as f32).radius(k.radius.md).fill(c.layer_01).video(p, rune::SurfaceFit::Fit)
+                        .cursor(rune::Cursor::ZoomIn).help("Click to enlarge")
+                        .on_press(move |s: &mut State| {
+                            s.media = Some(open.clone());
+                            play.play();
+                        }))
                     .child(video_controls(p, url, toggle(p), k))
             }
             Some(None) => {
@@ -1008,6 +1023,41 @@ fn body_view(s: &State, body: &str, k: &Kit) -> El {
         out = out.child(md(chunk));
     }
     out
+}
+
+/// A description image or video, large in a floating window over the PR page. Esc, the close
+/// button or a click outside closes it; a video keeps its controls and Space plays or pauses.
+pub fn media_viewer(s: &State, k: &Kit, win: [f32; 2], layer: &mut Vec<El>) {
+    let c = &k.c;
+    let Some(url) = s.media.clone() else { return };
+    let (w, h) = ((win[0] * 0.9).max(480.0), (win[1] * 0.9).max(360.0));
+    let body = match (s.videos.get(&url), s.images.get(&url)) {
+        (Some(Some(p)), _) => {
+            let toggle = { let p = p.clone(); move |_: &mut State| if p.is_playing() { p.pause() } else { p.play() } };
+            let click = toggle.clone();
+            col().w_full().h_full().gap(10.0)
+                .child(el().w_full().grow(1.0).min_h(0.0).radius(k.radius.md).fill(rune::Color::BLACK).video(p, rune::SurfaceFit::Fit).on_press(click))
+                .child(video_controls(p, &url, toggle, k))
+        }
+        (_, Some(img)) => el().w_full().h_full().pixels_fit(&img.pixels(), rune::SurfaceFit::Fit),
+        _ => small("This picture didn't load.", k, c.text_muted),
+    };
+    let open = url.clone();
+    let footer = row().w_full().gap(14.0).center_y()
+        .child(crate::home::key_hint("Esc", k)).child(small("close", k, c.text_faint))
+        .child(if s.videos.contains_key(&url) { row().gap(6.0).center_y().child(crate::home::key_hint("Space", k)).child(small("play or pause", k, c.text_faint)) } else { el() })
+        .child(el().grow(1.0))
+        .child(Button::new("Open in browser").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |_: &mut State| baton_core::act::open(&open)).build(k));
+    rune_kit::Dialog::new("media", if s.videos.contains_key(&url) { "Video" } else { "Image" })
+        .open(true)
+        .width(w)
+        .height(h)
+        .body_padded(true)
+        .body_scrollable(false)
+        .child(body)
+        .footer(footer)
+        .on_close(|s: &mut State| s.media = None)
+        .build(k, layer);
 }
 
 /// Play or pause, a seek bar, the time played and left, and mute. Dragging previews with a

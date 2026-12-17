@@ -171,6 +171,8 @@ pub struct State {
     pub show_desc: bool,
     /// Space: the selected PR floats in the centre of the window.
     pub peek: bool,
+    /// An image or video from the description, open large in a floating window, by its URL.
+    pub media: Option<String>,
     pub ask: Option<AskChat>,
     /// ?: the keys this screen takes.
     pub help: bool,
@@ -1055,6 +1057,7 @@ fn init() -> State {
         tree_view: true,
         show_desc: true,
         peek: false,
+        media: None,
         ask: None,
         hovered: 0,
         help: false,
@@ -1397,6 +1400,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         let win = cx.window_size();
         overlays::peek(s, &k, [win.0, win.1], &mut layer);
     }
+    if s.media.is_some() && s.screen == Screen::Pr {
+        let win = cx.window_size();
+        pr::media_viewer(s, &k, [win.0, win.1], &mut layer);
+    }
     if s.help {
         overlays::help(s, &k, &mut layer);
     }
@@ -1423,6 +1430,19 @@ fn root(page: El) -> El {
 
 /// ⌘Enter sends the open draft and Esc drops it, even while its text has focus.
 fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // The media viewer takes Esc to close and Space to play or pause its video.
+    if let Some(url) = s.media.clone() {
+        match &ev.key {
+            Key::Escape => s.media = None,
+            Key::Text(t) if t == " " => {
+                if let Some(Some(p)) = s.videos.get(&url) {
+                    if p.is_playing() { p.pause() } else { p.play() }
+                }
+            }
+            _ => return false,
+        }
+        return true;
+    }
     if !ev.mods.cmd {
         s.cmd_held = false;
     }
@@ -1763,6 +1783,29 @@ fn main() {
                 }
                 proto_detail(s, n);
                 s.side_tab = 1;
+            }),
+            ("pr-image", |s| {
+                // A description with a screenshot in it, decoded from the README's own media.
+                let url = "https://example.com/everything.png".to_string();
+                let cache = ImageCache::new(std::sync::Arc::new(|| {}));
+                if let Ok(bytes) = std::fs::read("docs/media/everything.png") {
+                    s.images.insert(url.clone(), cache.load(bytes));
+                }
+                s.image_cache = Some(cache);
+                if let Some(i) = s.snap.items.iter_mut().find(|i| i.pr.number == 1204) {
+                    i.pr.body = format!("The Billing page now shows usage.\n\n![The Billing page]({url})\n\nThat's all.\n");
+                }
+                s.open_pr(1204);
+                match std::env::var("BATON_MEDIA").ok().as_deref() {
+                    // A local video file plays in the viewer.
+                    Some(path) if path.ends_with(".mp4") => {
+                        let v = "https://example.com/clip.mp4".to_string();
+                        s.videos.insert(v.clone(), Some(rune::Player::file(std::path::PathBuf::from(path))));
+                        s.media = Some(v);
+                    }
+                    Some(_) => s.media = Some(url),
+                    None => {}
+                }
             }),
             ("pr-comments", |s| {
                 proto_detail(s, 1198);
