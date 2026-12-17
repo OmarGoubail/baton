@@ -87,6 +87,23 @@ pub struct Pr {
     pub labels: Vec<Label>,
     /// Each reviewer's latest review: (login, APPROVED / CHANGES_REQUESTED / COMMENTED / …).
     pub reviews: Vec<(String, String)>,
+    /// OPEN, MERGED or CLOSED. Empty on older snapshots, which held only open PRs.
+    pub state: String,
+}
+
+impl Pr {
+    pub fn is_open(&self) -> bool {
+        self.state.is_empty() || self.state == "OPEN"
+    }
+
+    /// "Merged" or "Closed" once the PR is no longer open.
+    pub fn ended(&self) -> Option<&'static str> {
+        match self.state.as_str() {
+            "MERGED" => Some("Merged"),
+            "CLOSED" => Some("Closed"),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -231,6 +248,22 @@ pub fn home() -> PathBuf {
 /// The PR's diff at its current head, if Baton has it.
 pub fn diff(pr: &Pr) -> Option<String> {
     db::diff(pr)
+}
+
+/// The PR as GitHub has it now, for the page you just opened: its state, reviews, mergeability
+/// and head. Keeps the checks and review threads the sync found, which REST doesn't give, and
+/// fetches the new head's diff when the branch moved. Off the UI thread.
+pub fn refresh(pr: &Pr) -> Result<Pr, String> {
+    if demo::on() {
+        return Ok(pr.clone());
+    }
+    let mut now = github::one(pr.number)?;
+    now.checks = pr.checks.clone();
+    now.waiting_threads = pr.waiting_threads;
+    if now.head_sha != pr.head_sha {
+        github::prefetch_diffs(&[&now]);
+    }
+    Ok(now)
 }
 
 /// A PR Baton doesn't track, fetched by number with its diff, as someone else's PR would show.

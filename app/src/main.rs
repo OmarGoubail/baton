@@ -127,6 +127,8 @@ enum Msg {
     CatchUp(String, Option<baton_core::threads::CatchUp>),
     /// A PR Baton didn't track, fetched to open it.
     Fetched(u32, Result<Item, String>),
+    /// The open page's PR as GitHub has it now.
+    Refreshed(Result<baton_core::Pr, String>),
 }
 
 /// One question in an Ask chat, what it was about, and its answer once it comes.
@@ -572,7 +574,14 @@ impl State {
         }
         self.screen = screen;
         self.view = view;
+        self.drop_ended();
         self.catch_up();
+    }
+
+    /// A PR found merged or closed stays while its page is open, and leaves the lists after.
+    fn drop_ended(&mut self) {
+        let keep = if self.screen == Screen::Pr { self.diff_for } else { 0 };
+        self.snap.items.retain(|i| i.pr.is_open() || i.pr.number == keep);
     }
 
     /// Moves to a screen and view, remembering where you were for Back.
@@ -585,6 +594,7 @@ impl State {
         self.peek = false;
         self.screen = screen;
         self.view = view;
+        self.drop_ended();
         self.catch_up();
         if screen == Screen::Pod {
             self.pod_selected = self.pod().first().map_or(0, |i| i.pr.number);
@@ -644,6 +654,8 @@ impl State {
         if changed || self.detail.as_ref().is_none_or(|d| d.pr != n) {
             self.detail = None;
             if let Some(pr) = self.item(n).map(|i| i.pr.clone()) {
+                let p = pr.clone();
+                self.spawn(move || Msg::Refreshed(baton_core::refresh(&p)));
                 self.fetch_images(&pr.body);
                 self.fetch_videos(&pr.body);
                 self.spawn(move || Msg::Detail(pr.number, baton_core::detail::checks(&pr).unwrap_or_default(), baton_core::detail::comments(&pr).unwrap_or_default(), baton_core::detail::conversation(&pr).unwrap_or_default()));
@@ -1100,7 +1112,7 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
             Msg::Synced(Ok(snap)) => {
                 s.syncing = false;
                 // A sync lists only tracked PRs; ones you opened from a link stay.
-                let kept: Vec<Item> = s.snap.items.iter().filter(|i| s.fetched.contains(&i.pr.number) && snap.get(i.pr.number).is_none()).cloned().collect();
+                let kept: Vec<Item> = s.snap.items.iter().filter(|i| s.fetched.contains(&i.pr.number) && i.pr.is_open() && snap.get(i.pr.number).is_none()).cloned().collect();
                 s.snap = snap;
                 s.snap.items.extend(kept);
                 s.load_briefs();
@@ -1168,6 +1180,27 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                 s.notice = format!("Added {} people", m.len());
                 s.add_members(m);
             }
+            Msg::Refreshed(Ok(now)) => {
+                let n = now.number;
+                let moved = s.item(n).is_some_and(|i| i.pr.head_sha != now.head_sha);
+                if let Some(i) = s.snap.items.iter_mut().find(|i| i.pr.number == n) {
+                    if let Some(end) = now.ended() {
+                        i.why = format!("{end} into {}", now.base);
+                        if end == "Closed" {
+                            i.why = "Closed without merging".into();
+                        }
+                        i.action = None;
+                    }
+                    i.pr = now;
+                }
+                if moved && s.screen == Screen::Pr && s.diff_for == n {
+                    if let Some(i) = s.item(n) {
+                        s.diff = pr::diff_state(i);
+                    }
+                    s.refresh_notes();
+                }
+            }
+            Msg::Refreshed(Err(_)) => {}
             Msg::Fetched(n, r) => match r {
                 Ok(i) => {
                     s.notice.clear();
@@ -1672,6 +1705,13 @@ fn main() {
                 s.open_pr(1216);
                 s.show_desc = false;
                 s.start_draft(1216, DraftKind::Squash);
+            }),
+            ("pr-merged", |s| {
+                s.open_pr(1216);
+                if let Some(i) = s.snap.items.iter_mut().find(|i| i.pr.number == 1216) {
+                    i.pr.state = "MERGED".into();
+                    i.why = "Merged into main".into();
+                }
             }),
             ("pr-close", |s| {
                 let n = s.snap.items.iter().find(|i| i.kind == Kind::Mine).map_or(0, |i| i.pr.number);

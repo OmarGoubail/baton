@@ -353,6 +353,12 @@ fn review_bar(s: &State, i: &Item, k: &Kit) -> El {
     let review = s.draft.as_ref().filter(|d| d.pr == num && matches!(d.kind, DraftKind::Review | DraftKind::Approve | DraftKind::RequestChanges));
     let mine = i.kind == Kind::Mine;
     let card = col().w(560.0).gap(10.0).padding(12.0).radius(k.radius.lg).fill(c.bg_deep).border(1.0, c.border_strong);
+    // A merged or closed PR has nothing left to review or merge.
+    if let Some(end) = i.pr.ended() {
+        let line = if end == "Merged" { format!("Merged into {}", i.pr.base) } else { "Closed without merging".to_string() };
+        return row().gap(8.0).padding(8.0).px(14.0).center_y().radius(k.radius.lg).fill(c.bg_deep).border(1.0, c.border_strong)
+            .child(dot(c.text_muted)).child(text(line).font(k.ty.ui_medium).color(c.text_strong));
+    }
     if let Some(d) = review {
         let pick = match d.kind { DraftKind::Approve => 1, DraftKind::RequestChanges => 2, _ => 0 };
         let labels: &[&str] = if mine { &["Comment"] } else { &["Comment", "Approve", "Request changes"] };
@@ -584,12 +590,13 @@ fn side(s: &State, i: &Item, k: &Kit) -> El {
     let c = &k.c;
     let num = i.pr.number;
     let decision = match (i.pr.draft, i.pr.review_decision.as_str()) {
+        _ if i.pr.ended().is_some() => Badge::new(i.pr.ended().unwrap_or_default()).variant(BadgeVariant::Neutral).build(k),
         (true, _) => Badge::new("Draft").variant(BadgeVariant::Subtle).build(k),
         (_, "APPROVED") => Badge::new("Approved").variant(BadgeVariant::Success).build(k),
         (_, "CHANGES_REQUESTED") => Badge::new("Changes requested").variant(BadgeVariant::Danger).build(k),
         _ => Badge::new("Needs review").variant(BadgeVariant::Warning).build(k),
     };
-    let conflict = if i.pr.mergeable == "CONFLICTING" { Badge::new("Conflicts").variant(BadgeVariant::Danger).build(k) } else { el() };
+    let conflict = if i.pr.is_open() && i.pr.mergeable == "CONFLICTING" { Badge::new("Conflicts").variant(BadgeVariant::Danger).build(k) } else { el() };
     let status = col().w_full().gap(8.0)
         .child(row().gap(6.0).center_y().child(decision).child(conflict))
         .child(row().gap(8.0).center_y().child(dot(ball_color(i.ball, k))).child(text(i.why.clone()).font(k.ty.ui).color(c.text_base).wrap().shrink()))
@@ -618,7 +625,7 @@ fn side(s: &State, i: &Item, k: &Kit) -> El {
     } else {
         let u = i.pr.url.clone();
         let mut a = col().w_full().gap(8.0);
-        if let Some(act) = i.action.filter(|_| i.kind == Kind::Mine && !s.sending.contains_key(&num)) {
+        if let Some(act) = i.action.filter(|_| i.pr.is_open() && i.kind == Kind::Mine && !s.sending.contains_key(&num)) {
             a = a.child(Button::new(act.label()).variant(ButtonVariant::Contrast).shortcut("D").on_press(move |s: &mut State| s.start_draft(num, DraftKind::Action)).build(k).w_full());
         }
         a.child(crate::home::send_status(s, num, k)).child(
