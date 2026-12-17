@@ -5,7 +5,7 @@ query($q: String!, $n: Int!) {
     author { login }
     headRefName baseRefName headRefOid
     additions deletions changedFiles
-    reviewDecision mergeable
+    reviewDecision mergeable autoMergeRequest { enabledAt }
     reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } ... on Team { slug } } } }
     latestReviews(first: 10) { nodes { author { login } state commit { oid } } }
     reviewThreads(first: 60) { nodes { isResolved comments(last: 1) { nodes { author { login } } } } }

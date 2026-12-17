@@ -1841,7 +1841,7 @@ fn main() {
             ("pr-merged", |s| {
                 s.open_pr(1216);
                 if let Some(i) = s.snap.items.iter_mut().find(|i| i.pr.number == 1216) {
-                    i.pr.state = "MERGED".into();
+                    i.pr.end(baton_core::PrState::Merged);
                     i.why = "Merged into main".into();
                 }
             }),
