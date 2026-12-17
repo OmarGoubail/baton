@@ -586,9 +586,92 @@ fn ask_panel(s: &State, k: &Kit) -> El {
             .child(small("↵ asks · ⌘L picks the lines or file again · Esc closes", k, c.text_faint)))
 }
 
+/// Whether the diff can place this line comment; one it can't shows in the conversation.
+pub fn placed(s: &State, x: &Comment) -> bool {
+    x.line > 0 && s.diff.files().iter().any(|f| f.path() == x.path || f.path().ends_with(&x.path) || x.path.ends_with(f.path()))
+}
+
+/// Every comment on the PR, line threads and conversation, oldest first. Clicking one goes
+/// to it: a line thread in the diff, anything else in the conversation.
+fn comments_tab(s: &State, k: &Kit) -> El {
+    let c = &k.c;
+    let Some(d) = s.detail.as_ref().filter(|d| d.pr == s.diff_for) else {
+        return col().padding(18.0).child(small("Loading comments…", k, c.text_faint));
+    };
+    let mut rows: Vec<(String, El)> = Vec::new();
+    let entry = |x: &Comment, place: String, outdated: bool, replies: usize| {
+        let id = x.id;
+        let verb = match x.state.as_str() {
+            "APPROVED" => Some(("approved", c.success.icon)),
+            "CHANGES_REQUESTED" => Some(("requested changes", c.danger.icon)),
+            _ => None,
+        };
+        let mut head = row().w_full().gap(8.0).center_y()
+            .child(person(&x.author, k))
+            .child(text(x.author.trim_end_matches("[bot]").to_string()).font(k.ty.small_medium).color(c.text_strong).truncate().shrink())
+            .child(el().grow(1.0))
+            .child(small(when(&x.created_at), k, c.text_faint));
+        if let Some((v, color)) = verb {
+            head = head.child(small(v, k, color));
+        }
+        let mut meta = row().w_full().gap(6.0).center_y();
+        if outdated {
+            meta = meta.child(Badge::new("Outdated").variant(BadgeVariant::Subtle).build(k));
+        }
+        meta = meta.child(text(place).font(k.ty.mono).color(c.text_muted).truncate().shrink());
+        if replies > 0 {
+            meta = meta.child(el().grow(1.0)).child(small(format!("{replies} {}", if replies == 1 { "reply" } else { "replies" }), k, c.text_faint));
+        }
+        let body = gist(&x.body);
+        col().w_full().gap(6.0).padding(10.0).radius(k.radius.md).hover_fill(c.hover).border(1.0, c.border_weak)
+            .on_press(move |s: &mut State, tx: &mut Tx| s.jump_to_comment(id, tx))
+            .child(head)
+            .child(meta)
+            .child(if body.is_empty() { el() } else { text(body).font(k.ty.text_small).color(c.text_base).wrap() })
+    };
+    for top in d.comments.iter().filter(|x| x.reply_to == 0 && (s.show_bots || human_thread(x, &d.comments))) {
+        let file = top.path.rsplit('/').next().unwrap_or(&top.path);
+        let ok = placed(s, top);
+        let line = if ok { top.line } else { top.original_line };
+        let replies = d.comments.iter().filter(|r| r.reply_to == top.id).count();
+        rows.push((top.created_at.clone(), entry(top, format!("{file}:{line}"), !ok, replies)));
+    }
+    for x in d.conversation.iter().filter(|x| s.show_bots || !is_bot(&x.author)) {
+        if x.body.trim().is_empty() && x.state.is_empty() {
+            continue;
+        }
+        rows.push((x.created_at.clone(), entry(x, "Conversation".into(), false, 0)));
+    }
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    if rows.is_empty() {
+        return col().padding(18.0).child(small(if s.show_bots { "No comments yet." } else { "No comments from people yet. ⇧B shows bot comments." }, k, c.text_faint));
+    }
+    let mut list = col().w_full().gap(8.0).padding(12.0);
+    for (_, r) in rows {
+        list = list.child(r);
+    }
+    list
+}
+
+/// How many comments the Comments tab lists.
+fn comment_count(s: &State) -> usize {
+    s.detail.as_ref().filter(|d| d.pr == s.diff_for).map_or(0, |d| {
+        d.comments.iter().filter(|x| x.reply_to == 0 && (s.show_bots || human_thread(x, &d.comments))).count()
+            + d.conversation.iter().filter(|x| (s.show_bots || !is_bot(&x.author)) && !(x.body.trim().is_empty() && x.state.is_empty())).count()
+    })
+}
+
 fn side(s: &State, i: &Item, k: &Kit) -> El {
     let c = &k.c;
     let num = i.pr.number;
+    let label = format!("Comments {}", comment_count(s));
+    let tabs = row().w_full().padding(12.0).border_sides([0.0, 0.0, 1.0, 0.0], c.border_weak)
+        .child(SegmentedControl::new(&["Details", label.as_str()], Some(s.side_tab.min(1))).on_pick(|s: &mut State, n, _: &mut Tx| s.side_tab = n).build(k).w_full());
+    if s.side_tab == 1 {
+        return col().w(340.0).h_full().fill(c.bg_deep).border_sides([0.0, 0.0, 0.0, 1.0], c.border_weak)
+            .child(tabs)
+            .child(col().w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(comments_tab(s, k)));
+    }
     let decision = match (i.pr.draft, i.pr.review_decision.as_str()) {
         _ if i.pr.ended().is_some() => Badge::new(i.pr.ended().unwrap_or_default()).variant(BadgeVariant::Neutral).build(k),
         (true, _) => Badge::new("Draft").variant(BadgeVariant::Subtle).build(k),
@@ -641,6 +724,7 @@ fn side(s: &State, i: &Item, k: &Kit) -> El {
         .h_full()
         .fill(c.bg_deep)
         .border_sides([0.0, 0.0, 0.0, 1.0], c.border_weak)
+        .child(tabs)
         .child(col().w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(body))
         .child(col().w_full().padding(16.0).border_sides([1.0, 0.0, 0.0, 0.0], c.border_weak).child(actions))
 }
@@ -898,7 +982,7 @@ fn conversation(s: &State, k: &Kit) -> El {
                     .child(small(format!("latest: {}", gist(&last.body)), k, c.text_faint).truncate().shrink().grow(1.0))
                     .child(small(when(&last.created_at), k, c.text_faint))
             };
-            items.push((run[0].created_at.clone(), e));
+            items.push((run[0].created_at.clone(), e.key(format!("conv-{}", run[0].id))));
             run.clear();
         }
     };
@@ -911,14 +995,13 @@ fn conversation(s: &State, k: &Kit) -> El {
         if is_bot(&x.author) {
             run.push(x);
         } else {
-            items.push((x.created_at.clone(), event(x, s, k)));
+            items.push((x.created_at.clone(), event(x, s, k).key(format!("conv-{}", x.id))));
         }
     }
     flush(&mut run, &mut items);
     // Line threads the diff can't place: a later push outdated them, or their file left the
     // PR. GitHub shows these in its conversation too, so they aren't lost.
-    let placed = |x: &Comment| x.line > 0 && s.diff.files().iter().any(|f| f.path() == x.path || f.path().ends_with(&x.path) || x.path.ends_with(f.path()));
-    for top in d.comments.iter().filter(|x| x.reply_to == 0 && !placed(x) && (s.show_bots || human_thread(x, &d.comments))) {
+    for top in d.comments.iter().filter(|x| x.reply_to == 0 && !placed(s, x) && (s.show_bots || human_thread(x, &d.comments))) {
         let (head, body) = thread(s, top, &d.comments, k);
         let file = top.path.rsplit('/').next().unwrap_or(&top.path);
         let card = col().w_full().gap(8.0).padding(12.0).radius(k.radius.md).fill(c.layer_01).border(1.0, c.border_weak)
@@ -927,7 +1010,7 @@ fn conversation(s: &State, k: &Kit) -> El {
                 .child(text(format!("{file}:{}", top.original_line)).font(k.ty.mono).color(c.text_muted).truncate().shrink()))
             .child(head)
             .child(body);
-        items.push((top.created_at.clone(), card));
+        items.push((top.created_at.clone(), card.key(format!("conv-{}", top.id))));
     }
     items.sort_by(|a, b| a.0.cmp(&b.0));
     if items.is_empty() {

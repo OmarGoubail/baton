@@ -58,6 +58,7 @@ You can add, rename and change sections and their members in Settings. You can a
 - **Conversation.** The conversation is below the description. It includes outdated review threads. You can add a comment. You can edit your own comments.
 - **File tree.** The tree shows only the folders with changes. It highlights the file that you read now. Click a file to go to it in the diff.
 - **Side panel.** The panel shows the checks and the failures, the reviewers, the labels, the brief and the stack.
+- **Comments tab.** The side panel has a Comments tab. It lists all comments on the PR. Click a comment to go to it in the diff or in the conversation.
 - **Review bar.** A bar floats over the diff. It has **Review**, **Request changes**, **Approve** and **Merge**. When the PR is not ready, **Merge** changes to **Merge when CI passes**. On your own PRs, the bar also has **Close**.
 
 ![PR page](docs/media/pr.png)

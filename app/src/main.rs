@@ -177,6 +177,8 @@ pub struct State {
     /// Lines picked in the diff's gutter: C comments on them.
     pub line_sel: Option<LineRange>,
     pub show_comments: bool,
+    /// The PR page's side panel: 0 Details, 1 Comments.
+    pub side_tab: usize,
     pub show_bots: bool,
     pub images: HashMap<String, Image>,
     /// Videos from PR bodies by URL, once downloaded; a failed download is None.
@@ -826,6 +828,29 @@ impl State {
         self.files.select(&p);
     }
 
+    /// From the Comments tab: a line thread opens in the diff, with comments shown; anything
+    /// else (a PR comment, a review, an outdated thread) in the conversation above the diff.
+    pub fn jump_to_comment(&mut self, id: u64, tx: &mut Tx) {
+        let Some(d) = self.detail.as_ref().filter(|d| d.pr == self.diff_for) else { return };
+        let line = d.comments.iter().find(|c| c.id == id).filter(|c| pr::placed(self, c)).map(|c| (c.path.clone(), c.line, c.author.clone()));
+        if let Some((path, line, author)) = line {
+            let bot = author.ends_with("[bot]");
+            if !self.show_comments || (bot && !self.show_bots) {
+                self.show_comments = true;
+                self.show_bots |= bot;
+                self.refresh_notes();
+            }
+            self.jump_to(&path, line, tx);
+            return;
+        }
+        if !self.show_desc {
+            self.show_intro();
+        }
+        // Scroll the description band so the comment sits near the top.
+        let at = rune::memo::layout(&format!("conv-{id}")).zip(rune::memo::layout("pr-intro"));
+        self.intro_scroll = at.map_or(0.0, |(r, top)| (r[1] - top[1] - 16.0).clamp(0.0, self.intro_h.get()));
+    }
+
     /// 1–3: jumps to the brief's numbered places to look.
     pub fn jump_to_look(&mut self, n: usize, tx: &mut Tx) {
         let Some(l) = self.briefs.get(&self.diff_for).and_then(|b| b.looks.get(n)).cloned() else { return };
@@ -1016,6 +1041,7 @@ fn init() -> State {
         help: false,
         line_sel: None,
         show_comments: true,
+        side_tab: 0,
         show_bots: false,
         images: HashMap::new(),
         videos: HashMap::new(),
@@ -1705,6 +1731,10 @@ fn main() {
                 s.open_pr(1216);
                 s.show_desc = false;
                 s.start_draft(1216, DraftKind::Squash);
+            }),
+            ("pr-comments", |s| {
+                proto_detail(s, 1198);
+                s.side_tab = 1;
             }),
             ("pr-merged", |s| {
                 s.open_pr(1216);
