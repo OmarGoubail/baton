@@ -578,6 +578,7 @@ impl State {
     }
 
     fn restore(&mut self, (screen, view, pr): (Screen, View, u32)) {
+        self.leave();
         if screen == Screen::Pr {
             self.show_pr(pr);
         }
@@ -585,6 +586,22 @@ impl State {
         self.view = view;
         self.drop_ended();
         self.catch_up();
+    }
+
+    /// Closes what belongs to the page you leave: the peek, the media viewer, and the draft,
+    /// which the next page might not show while ⌘Enter would still send it.
+    fn leave(&mut self) {
+        self.peek = false;
+        self.media = None;
+        self.park_draft();
+    }
+
+    /// Keeps the open draft in the database and closes it; opening the same draft again finds it.
+    fn park_draft(&mut self) {
+        self.save_draft();
+        if self.draft.take().is_some_and(|d| d.kind == DraftKind::Comment) {
+            self.refresh_notes();
+        }
     }
 
     /// A PR found merged or closed stays while its page is open, and leaves the lists after.
@@ -600,7 +617,7 @@ impl State {
         }
         self.back.push(self.place());
         self.forward.clear();
-        self.peek = false;
+        self.leave();
         self.screen = screen;
         self.view = view;
         self.drop_ended();
@@ -618,6 +635,7 @@ impl State {
             self.forward.push(self.place());
             self.restore(p);
         } else if self.screen != Screen::Home {
+            self.leave();
             self.screen = Screen::Home;
         }
     }
@@ -640,6 +658,7 @@ impl State {
             self.back.push(self.place());
             self.forward.clear();
         }
+        self.peek = false;
         self.show_pr(n);
     }
 
@@ -655,7 +674,11 @@ impl State {
             self.diff_for = n;
         }
         if changed {
+            if self.draft.as_ref().is_some_and(|d| d.pr != n) {
+                self.park_draft();
+            }
             self.ask = None;
+            self.media = None;
             self.show_desc = true;
             self.intro_scroll = 0.0;
             self.line_sel = None;
@@ -1258,6 +1281,7 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                 s.videos.insert(url, player);
             }
             Msg::Image(url, bytes) => {
+                s.fetching.remove(&url);
                 if let (false, Some(cache)) = (bytes.is_empty(), &s.image_cache) {
                     let img = cache.load(bytes);
                     s.images.insert(url, img);
