@@ -89,7 +89,8 @@ fn pr(n: &Value) -> Pr {
         updated_at: s(&n["updatedAt"]),
         labels: n["labels"]["nodes"].as_array().map(|ls| ls.iter().map(|l| crate::Label { name: s(&l["name"]), color: s(&l["color"]) }).collect()).unwrap_or_default(),
         reviews: reviews.iter().map(|r| (s(&r["author"]["login"]), s(&r["state"]))).collect(),
-        state: s(&n["state"]),
+        state: s(&n["state"]).into(),
+        auto_merge: !n["autoMergeRequest"].is_null(),
     }
 }
 
@@ -132,7 +133,8 @@ pub fn one(number: u32) -> Result<Pr, String> {
         updated_at: s(&v["updated_at"]),
         labels: v["labels"].as_array().into_iter().flatten().map(|l| crate::Label { name: s(&l["name"]), color: s(&l["color"]) }).collect(),
         reviews: latest,
-        state: if v["merged"].as_bool().unwrap_or(false) { "MERGED" } else if v["state"] == "closed" { "CLOSED" } else { "OPEN" }.into(),
+        state: if v["merged"].as_bool().unwrap_or(false) { crate::PrState::Merged } else if v["state"] == "closed" { crate::PrState::Closed } else { crate::PrState::Open },
+        auto_merge: !v["auto_merge"].is_null(),
         ..Default::default()
     })
 }

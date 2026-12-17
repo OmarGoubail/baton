@@ -10,6 +10,7 @@ mod overlays;
 mod pod;
 mod pr;
 mod settings;
+mod states;
 mod theme;
 
 use std::collections::{HashMap, HashSet};
@@ -47,7 +48,7 @@ pub enum View {
     Section(String),
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum DraftKind {
     Action,
     Approve,
@@ -214,7 +215,7 @@ pub struct State {
     pub notice: String,
     /// The PR row under the mouse: ⌘C copies it.
     pub hovered: u32,
-    pub syncing: bool,
+    pub sync: states::SyncState,
     /// UI zoom, 1 unzoomed: ⌘= and ⌘- step it, ⌘0 resets it.
     pub zoom: f32,
     pub briefs: HashMap<u32, Brief>,
@@ -253,10 +254,8 @@ pub struct State {
     /// How far each list (by screen and view) is scrolled, so Back from a PR lands where you were.
     pub list_scroll: std::rc::Rc<std::cell::RefCell<HashMap<String, f32>>>,
     pub briefing: HashSet<u32>,
-    /// What is being sent for each PR right now, such as "Merging…".
-    pub sending: HashMap<u32, String>,
-    /// How the last send for each PR ended.
-    pub sent: HashMap<u32, Result<String, String>>,
+    /// Each PR's send: in flight, or how the last one ended.
+    pub sends: states::Sends,
     failed_briefs: HashSet<u32>,
     tx: Option<Sender<Msg>>,
     rx: Option<Receiver<Msg>>,
@@ -564,10 +563,9 @@ impl State {
     }
 
     pub fn sync_now(&mut self) {
-        if self.syncing || self.tx.is_none() {
+        if self.tx.is_none() || !self.sync.request() {
             return;
         }
-        self.syncing = true;
         self.spawn(|| Msg::Synced(baton_core::sync(&mut |_| {})));
     }
 
@@ -599,6 +597,7 @@ impl State {
     }
 
     fn restore(&mut self, (screen, view, pr): (Screen, View, u32)) {
+        self.leave();
         if screen == Screen::Pr {
             self.show_pr(pr);
         }
@@ -606,6 +605,22 @@ impl State {
         self.view = view;
         self.drop_ended();
         self.catch_up();
+    }
+
+    /// Closes what belongs to the page you leave: the peek, the media viewer, and the draft,
+    /// which the next page might not show while ⌘Enter would still send it.
+    fn leave(&mut self) {
+        self.peek = false;
+        self.media = None;
+        self.park_draft();
+    }
+
+    /// Keeps the open draft in the database and closes it; opening the same draft again finds it.
+    fn park_draft(&mut self) {
+        self.save_draft();
+        if self.draft.take().is_some_and(|d| d.kind == DraftKind::Comment) {
+            self.refresh_notes();
+        }
     }
 
     /// A PR found merged or closed stays while its page is open, and leaves the lists after.
@@ -621,7 +636,7 @@ impl State {
         }
         self.back.push(self.place());
         self.forward.clear();
-        self.peek = false;
+        self.leave();
         self.screen = screen;
         self.view = view;
         self.drop_ended();
@@ -639,6 +654,7 @@ impl State {
             self.forward.push(self.place());
             self.restore(p);
         } else if self.screen != Screen::Home {
+            self.leave();
             self.screen = Screen::Home;
         }
     }
@@ -661,6 +677,7 @@ impl State {
             self.back.push(self.place());
             self.forward.clear();
         }
+        self.peek = false;
         self.show_pr(n);
     }
 
@@ -676,7 +693,11 @@ impl State {
             self.diff_for = n;
         }
         if changed {
+            if self.draft.as_ref().is_some_and(|d| d.pr != n) {
+                self.park_draft();
+            }
             self.ask = None;
+            self.media = None;
             self.show_desc = true;
             self.intro_scroll = 0.0;
             self.line_sel = None;
@@ -919,10 +940,21 @@ impl State {
 
     /// Switches the open review between comment, approve and request changes, keeping its text.
     pub fn set_verdict(&mut self, kind: DraftKind) {
-        match self.draft.as_mut() {
-            Some(d) if matches!(d.kind, DraftKind::Review | DraftKind::Approve | DraftKind::RequestChanges) => d.kind = kind,
-            _ => self.start_draft(self.diff_for, kind),
+        let n = self.diff_for;
+        if let Err(e) = self.may_draft(n, kind) {
+            self.notice = e;
+            return;
         }
+        match self.draft.as_mut() {
+            Some(d) if d.pr == n && matches!(d.kind, DraftKind::Review | DraftKind::Approve | DraftKind::RequestChanges) => d.kind = kind,
+            _ => self.start_draft(n, kind),
+        }
+    }
+
+    /// Whether a `kind` draft for PR `n` makes sense now, or why not; see `states::allowed`.
+    fn may_draft(&self, n: u32, kind: DraftKind) -> Result<(), String> {
+        let i = self.item(n).ok_or_else(|| format!("#{n} isn't loaded"))?;
+        states::allowed(i, &self.snap.viewer, kind)
     }
 
     /// Opens the draft for an item's next action: nothing is sent until ⌘Enter.
@@ -930,6 +962,10 @@ impl State {
         let Some(i) = self.item(n) else { return };
         // Merging drafts the squash commit's title, as GitHub's button does.
         let kind = if kind == DraftKind::Action && i.action == Some(Action::Merge) { DraftKind::Squash } else { kind };
+        if let Err(e) = self.may_draft(n, kind) {
+            self.notice = e;
+            return;
+        }
         let body = match kind {
             DraftKind::Action => match i.action {
                 Some(Action::StartReview) => {
@@ -1006,7 +1042,19 @@ impl State {
         }
     }
 
+    /// ⌘Enter. The draft stays open, text and all, when it can't go out now: its PR left the
+    /// lists, the PR changed so the draft no longer makes sense, or a send for it is in flight.
     pub fn send_draft(&mut self) {
+        let Some((n, kind)) = self.draft.as_ref().map(|d| (d.pr, d.kind)) else { return };
+        if let Err(e) = self.may_draft(n, kind) {
+            self.notice = format!("Not sent: {e}");
+            return;
+        }
+        if let Some(doing) = self.sends.doing(n) {
+            self.notice = format!("Not sent yet: wait for “{doing}”");
+            return;
+        }
+        let Some(item) = self.item(n).cloned() else { return };
         let Some(d) = self.draft.take() else { return };
         baton_core::db::drop_draft(d.pr, &d.key());
         if matches!(d.kind, DraftKind::Reply | DraftKind::Resolve(_)) {
@@ -1014,7 +1062,6 @@ impl State {
         }
         // A resolve names its thread by GitHub's node ID, which only the loaded comments know.
         let thread = self.detail.as_ref().and_then(|x| x.comments.iter().find(|c| c.id == d.target)).map(|c| c.thread.clone()).unwrap_or_default();
-        let Some(item) = self.item(d.pr).cloned() else { return };
         let text = d.edit.text.clone();
         let at = d.at.clone();
         let doing = match d.kind {
@@ -1046,8 +1093,10 @@ impl State {
         }
         let target = d.target;
         self.notice = doing.clone();
-        self.sent.remove(&d.pr);
-        self.sending.insert(d.pr, doing);
+        let _ = self.sends.start(d.pr, d.kind, doing);
+        if d.kind == DraftKind::Comment {
+            self.refresh_notes();
+        }
         let pr = d.pr;
         let kind = d.kind;
         self.spawn(move || {
@@ -1127,11 +1176,10 @@ fn init() -> State {
         catch_ups: HashMap::new(),
         image_cache: None,
         fetching: HashSet::new(),
-        sending: HashMap::new(),
-        sent: HashMap::new(),
+        sends: states::Sends::default(),
         draft: None,
         notice: String::new(),
-        syncing: false,
+        sync: states::SyncState::Idle,
         zoom: 1.0,
         briefs: HashMap::new(),
         sections: baton_core::sections::load(),
@@ -1216,10 +1264,18 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                 s.save_draft();
                 s.sync_now()
             }
+            // A sync that read GitHub before your last send landed is old: drop it and read again.
+            Msg::Synced(Ok(_)) if !s.sync.land(None) => s.sync_now(),
             Msg::Synced(Ok(snap)) => {
-                s.syncing = false;
-                // A sync lists only tracked PRs; ones you opened from a link stay.
-                let kept: Vec<Item> = s.snap.items.iter().filter(|i| s.fetched.contains(&i.pr.number) && i.pr.is_open() && snap.get(i.pr.number).is_none()).cloned().collect();
+                // A sync lists only tracked open PRs. Ones you opened from a link stay, and so
+                // does the open page's, merged or closed, until you leave it.
+                let page = if s.screen == Screen::Pr { s.diff_for } else { 0 };
+                let kept: Vec<Item> = s.snap.items.iter().filter(|i| snap.get(i.pr.number).is_none() && ((s.fetched.contains(&i.pr.number) && i.pr.is_open()) || i.pr.number == page)).cloned().collect();
+                // The open page's PR left the sync: it merged or closed. Read its state.
+                if let Some(i) = kept.iter().find(|i| i.pr.number == page && i.pr.is_open()) {
+                    let p = i.pr.clone();
+                    s.spawn(move || Msg::Refreshed(baton_core::refresh(&p)));
+                }
                 s.snap = snap;
                 s.snap.items.extend(kept);
                 s.load_briefs();
@@ -1237,8 +1293,10 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                 }
             }
             Msg::Synced(Err(e)) => {
-                s.syncing = false;
-                s.notice = format!("Sync failed: {e}");
+                match s.sync.land(Some(&e)) {
+                    true => s.notice = format!("Sync failed: {e}"),
+                    false => s.sync_now(),
+                }
             }
             Msg::Answer(n, idx, r) => {
                 if let Some(t) = s.ask.as_mut().filter(|c| c.pr == n).and_then(|c| c.turns.get_mut(idx)) {
@@ -1277,6 +1335,7 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                 s.videos.insert(url, player);
             }
             Msg::Image(url, bytes) => {
+                s.fetching.remove(&url);
                 if let (false, Some(cache)) = (bytes.is_empty(), &s.image_cache) {
                     let img = cache.load(bytes);
                     s.images.insert(url, img);
@@ -1324,8 +1383,10 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                 }
             }
             Msg::Sent(pr, kind, target, r) => {
-                s.sending.remove(&pr);
-                // GitHub took the review: show your verdict now, then read the PR back to confirm.
+                // An answer for a send not in flight (a repeat) changes nothing.
+                if s.sends.finish(pr, r.clone()).is_none() {
+                    continue;
+                }
                 let took = r.as_deref().is_ok_and(|m| m != baton_core::demo::NOT_SENT);
                 // The thread shows its new state now; the reload below confirms it.
                 if let (true, DraftKind::Resolve(now), Some(d)) = (took, kind, s.detail.as_mut().filter(|d| d.pr == pr)) {
@@ -1334,11 +1395,25 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                     }
                     s.refresh_notes();
                 }
-                if took && matches!(kind, DraftKind::Approve | DraftKind::RequestChanges) {
-                    let state = if kind == DraftKind::Approve { "APPROVED" } else { "CHANGES_REQUESTED" };
+                // A description that didn't save goes back to GitHub's.
+                if took || (kind == DraftKind::Body && r.is_err()) {
                     let me = s.snap.viewer.clone();
                     if let Some(i) = s.snap.items.iter_mut().find(|i| i.pr.number == pr) {
-                        baton_core::reviewed(i, &me, state);
+                        // GitHub took it: show the result now, then read the PR back to confirm.
+                        match kind {
+                            DraftKind::Approve => baton_core::reviewed(i, &me, "APPROVED"),
+                            DraftKind::RequestChanges => baton_core::reviewed(i, &me, "CHANGES_REQUESTED"),
+                            DraftKind::Squash | DraftKind::Rebase => {
+                                i.pr.end(baton_core::PrState::Merged);
+                                (i.why, i.action) = (format!("Merged into {}", i.pr.base), None);
+                            }
+                            DraftKind::Close => {
+                                i.pr.end(baton_core::PrState::Closed);
+                                (i.why, i.action) = ("Closed without merging".into(), None);
+                            }
+                            DraftKind::AutoSquash => i.pr.auto_merge = true,
+                            _ => {}
+                        }
                         let p = i.pr.clone();
                         s.spawn(move || Msg::Refreshed(baton_core::refresh(&p)));
                     }
@@ -1346,14 +1421,11 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                 // The thread took your message: show it as your last one and its new state.
                 s.catch_up();
                 s.notice = r.clone().unwrap_or_else(|e| format!("Not sent: {e}"));
-                s.sent.insert(pr, r);
                 if s.screen == Screen::Pr && s.diff_for == pr {
                     s.reload_detail();
                 }
-                // A merged or closed PR leaves at once; the sync's own state check keeps it gone.
-                if s.sent.get(&pr).is_some_and(|r| r.as_ref().is_ok_and(|m| m.starts_with("Merged") || m.starts_with("Closed"))) {
-                    s.snap.items.retain(|i| i.pr.number != pr);
-                }
+                // A merged or closed PR leaves the lists, but its open page keeps it until you leave.
+                s.drop_ended();
                 s.sync_now();
             }
         }
@@ -1699,8 +1771,8 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 "a" => s.set_verdict(DraftKind::Approve),
                 "m" => {
                     let n = s.diff_for;
-                    let ready = s.item(n).is_some_and(|i| i.pr.review_decision == "APPROVED" && i.pr.checks == "SUCCESS" && i.pr.mergeable != "CONFLICTING");
-                    s.start_draft(n, if ready { DraftKind::Squash } else { DraftKind::AutoSquash });
+                    let now = s.item(n).is_some_and(|i| states::merge(&i.pr) == states::Merge::Now);
+                    s.start_draft(n, if now { DraftKind::Squash } else { DraftKind::AutoSquash });
                 }
                 "n" => s.set_verdict(DraftKind::RequestChanges),
                 "r" => s.set_verdict(DraftKind::Review),
@@ -1920,7 +1992,7 @@ fn main() {
             ("pr-merged", |s| {
                 s.open_pr(1216);
                 if let Some(i) = s.snap.items.iter_mut().find(|i| i.pr.number == 1216) {
-                    i.pr.state = "MERGED".into();
+                    i.pr.end(baton_core::PrState::Merged);
                     i.why = "Merged into main".into();
                 }
             }),
@@ -1948,11 +2020,13 @@ fn main() {
                 s.start_draft(n, DraftKind::Action);
             }),
             ("sending", |s| {
-                s.sending.insert(1215, "Sending to Flaky tests…".into());
-                s.sent.insert(1202, Ok("Sent to Usage-based billing".into()));
+                let _ = s.sends.start(1215, DraftKind::Thread, "Sending to Flaky tests…".into());
+                let _ = s.sends.start(1202, DraftKind::Thread, String::new());
+                s.sends.finish(1202, Ok("Sent to Usage-based billing".into()));
             }),
             ("send-failed", |s| {
-                s.sent.insert(1215, Err("amp: This thread is archived and cannot be continued.".into()));
+                let _ = s.sends.start(1215, DraftKind::Thread, String::new());
+                s.sends.finish(1215, Err("amp: This thread is archived and cannot be continued.".into()));
             }),
             ("everything-hidden", |s| {
                 if let Some(g) = s.groups.iter_mut().find(|g| g.rule == baton_core::sections::Rule::ReviewRequests) {

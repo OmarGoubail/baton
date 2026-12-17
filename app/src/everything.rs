@@ -55,7 +55,7 @@ fn call(i: &Item, s: &State, k: &Kit) -> El {
 
 fn action(i: &Item, s: &State, k: &Kit, strong: bool) -> El {
     let num = i.pr.number;
-    if s.sending.contains_key(&num) {
+    if s.sends.doing(num).is_some() {
         return crate::home::send_status(s, num, k);
     }
     match i.action.filter(|_| i.ball == Ball::You) {

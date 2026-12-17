@@ -88,8 +88,42 @@ pub struct Pr {
     pub labels: Vec<Label>,
     /// Each reviewer's latest review: (login, APPROVED / CHANGES_REQUESTED / COMMENTED / …).
     pub reviews: Vec<(String, String)>,
-    /// OPEN, MERGED or CLOSED. Empty on older snapshots, which held only open PRs.
-    pub state: String,
+    pub state: PrState,
+    /// GitHub merges the PR on its own once checks and reviews pass (`gh pr merge --auto`).
+    pub auto_merge: bool,
+}
+
+/// Where a PR is in its life. GitHub moves it from Open to Merged or Closed; Baton never
+/// moves it back. Stored as GitHub's word (OPEN, MERGED, CLOSED); older snapshots have "",
+/// which reads as Open, since they held only open PRs.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(from = "String", into = "String")]
+pub enum PrState {
+    #[default]
+    Open,
+    Merged,
+    Closed,
+}
+
+impl From<String> for PrState {
+    fn from(s: String) -> Self {
+        match s.to_ascii_uppercase().as_str() {
+            "MERGED" => PrState::Merged,
+            "CLOSED" => PrState::Closed,
+            _ => PrState::Open,
+        }
+    }
+}
+
+impl From<PrState> for String {
+    fn from(s: PrState) -> Self {
+        match s {
+            PrState::Open => "OPEN",
+            PrState::Merged => "MERGED",
+            PrState::Closed => "CLOSED",
+        }
+        .into()
+    }
 }
 
 impl Pr {
@@ -116,16 +150,22 @@ impl Pr {
     }
 
     pub fn is_open(&self) -> bool {
-        self.state.is_empty() || self.state == "OPEN"
+        self.state == PrState::Open
     }
 
     /// "Merged" or "Closed" once the PR is no longer open.
     pub fn ended(&self) -> Option<&'static str> {
-        match self.state.as_str() {
-            "MERGED" => Some("Merged"),
-            "CLOSED" => Some("Closed"),
-            _ => None,
+        match self.state {
+            PrState::Open => None,
+            PrState::Merged => Some("Merged"),
+            PrState::Closed => Some("Closed"),
         }
+    }
+
+    /// The PR merged or closed: nothing waits on it any more, and it can't merge again.
+    pub fn end(&mut self, state: PrState) {
+        self.state = state;
+        self.auto_merge = false;
     }
 }
 
@@ -360,4 +400,24 @@ pub(crate) fn par_map<T: Sync, R: Send>(items: &[T], n: usize, f: impl Fn(&T) ->
         }
     });
     out.into_iter().map(|m| m.into_inner().unwrap().unwrap()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pr_state_reads_old_snapshots_and_keeps_githubs_words() {
+        // Older snapshots have no state, or "", and held only open PRs.
+        let old: Pr = serde_json::from_str(r#"{"number": 1}"#).unwrap();
+        let blank: Pr = serde_json::from_str(r#"{"number": 1, "state": ""}"#).unwrap();
+        assert!(old.is_open() && blank.is_open());
+        let mut p: Pr = serde_json::from_str(r#"{"number": 1, "state": "MERGED", "auto_merge": true}"#).unwrap();
+        assert_eq!((p.state, p.ended()), (PrState::Merged, Some("Merged")));
+        assert!(serde_json::to_string(&p).unwrap().contains(r#""state":"MERGED""#));
+        // Ending a PR turns its auto-merge off: nothing is left to merge.
+        p.state = PrState::Open;
+        p.end(PrState::Closed);
+        assert!(!p.auto_merge && !p.is_open());
+    }
 }
