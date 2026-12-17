@@ -598,6 +598,8 @@ pub fn draft_box(s: &State, k: &Kit) -> El {
         DraftKind::Body => "Description on GitHub".to_string(),
         DraftKind::Note => "Comment on GitHub".to_string(),
         DraftKind::Edit(_) => "Your comment on GitHub".to_string(),
+        DraftKind::Reply => "Reply on GitHub".to_string(),
+        DraftKind::Resolve(r) => format!("{} the thread on GitHub", if r { "Resolve" } else { "Reopen" }),
         DraftKind::Thread => format!("Thread: {}", s.item(d.pr).and_then(|i| i.workstream.as_ref()).map_or("", |w| w.title.as_str())),
         DraftKind::Squash | DraftKind::Rebase | DraftKind::AutoSquash => format!("Merge into {}", s.item(d.pr).map_or("main".into(), |i| i.pr.base.clone())),
         DraftKind::Close => format!("Close #{} on GitHub", d.pr),

@@ -146,36 +146,75 @@ fn draft_note(s: &State, k: &Kit) -> El {
         )
 }
 
-/// A review thread's header and body: its opener, its replies, and Edit on the ones you wrote.
+/// A review thread's header and body: its opener, its replies with Edit on the ones you wrote,
+/// and Reply and Resolve under them. A resolved thread folds to one line until opened.
 fn thread(s: &State, top: &Comment, comments: &[Comment], k: &Kit) -> (El, El) {
     let c = &k.c;
     let id = top.id;
-        let replies: Vec<&Comment> = comments.iter().filter(|x| x.reply_to == id).collect();
-        // With bots hidden, a bot's opener in a thread a person answered shrinks to its first line.
-        let opener = if is_bot(&top.author) && !s.show_bots {
-            text(gist(&top.body)).font(k.ty.text_small).color(c.text_muted).wrap()
-        } else {
-            comment_md(s, top.id, &top.body, k)
+    let replies: Vec<&Comment> = comments.iter().filter(|x| x.reply_to == id).collect();
+    let draft = s.draft.as_ref().filter(|d| d.target == id && matches!(d.kind, DraftKind::Reply | DraftKind::Resolve(_)));
+    let folded = top.resolved && draft.is_none() && !s.open_resolved.contains(&id);
+    let mut head = row().gap(8.0).center_y();
+    if top.resolved {
+        head = head.child(Badge::new("Resolved").variant(BadgeVariant::Success).build(k));
+    }
+    head = head
+        .child(text(top.author.clone()).font(k.ty.small_medium).color(if folded { c.text_muted } else { c.text_base }))
+        .child(small(if replies.is_empty() { "comment".to_string() } else { format!("{} {}", replies.len(), if replies.len() == 1 { "reply" } else { "replies" }) }, k, c.text_faint))
+        .child(el().grow(1.0));
+    if folded {
+        let body = row().w_full().gap(8.0).center_y()
+            .child(small(gist(&top.body), k, c.text_faint).truncate().shrink().grow(1.0))
+            .child(Button::new("Show").variant(ButtonVariant::Ghost).control_size(ControlSize::Mini).on_press(move |s: &mut State| {
+                s.open_resolved.insert(id);
+                s.refresh_notes();
+            }).build(k));
+        return (head, body);
+    }
+    let head = head.child(edit_button(s, top, Place::Line, k));
+    // With bots hidden, a bot's opener in a thread a person answered shrinks to its first line.
+    let opener = if is_bot(&top.author) && !s.show_bots {
+        text(gist(&top.body)).font(k.ty.text_small).color(c.text_muted).wrap()
+    } else {
+        comment_md(s, top.id, &top.body, k)
+    };
+    let mut body = col().w_full().gap(10.0).child(opener);
+    if let Some(d) = editing(s, top.id) {
+        body = col().w_full().gap(10.0).child(editor(&d.edit, 4, "Save", k));
+    }
+    for r in &replies {
+        let text = match editing(s, r.id) {
+            Some(d) => editor(&d.edit, 4, "Save", k),
+            None => comment_md(s, r.id, &r.body, k),
         };
-        let mut body = col().w_full().gap(10.0).child(opener);
-        if let Some(d) = editing(s, top.id) {
-            body = col().w_full().gap(10.0).child(editor(&d.edit, 4, "Save", k));
+        body = body.child(col().w_full().gap(4.0).pl(10.0).border_sides([0.0, 0.0, 0.0, 1.0], c.border_weak)
+            .child(row().w_full().gap(8.0).center_y().child(small(r.author.clone(), k, c.text_muted)).child(el().grow(1.0)).child(edit_button(s, r, Place::Line, k)))
+            .child(text));
+    }
+    let foot = match draft.map(|d| (d.kind, d)) {
+        Some((DraftKind::Reply, d)) => editor(&d.edit, 3, "Reply", k),
+        Some((DraftKind::Resolve(r), _)) => row().w_full().gap(8.0).center_y()
+            .child(small(if r { "Resolve this thread on GitHub?" } else { "Reopen this thread on GitHub?" }, k, c.text_muted).grow(1.0))
+            .child(Button::new("Cancel").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).shortcut("Esc").on_press(|s: &mut State| s.discard_draft()).build(k))
+            .child(Button::new(if r { "Resolve" } else { "Reopen" }).variant(ButtonVariant::Contrast).control_size(ControlSize::Small).shortcut("⌘↵").on_press(|s: &mut State| s.send_draft()).build(k)),
+        _ => {
+            let mut f = row().w_full().gap(4.0).center_y()
+                .child(Button::new("Reply").variant(ButtonVariant::Ghost).control_size(ControlSize::Mini).on_press(move |s: &mut State| s.start_reply(id)).build(k));
+            // Resolving needs the thread's GitHub ID; without it the button would only fail.
+            if !top.thread.is_empty() {
+                let now = top.resolved;
+                f = f.child(Button::new(if now { "Reopen" } else { "Resolve" }).variant(ButtonVariant::Ghost).control_size(ControlSize::Mini).on_press(move |s: &mut State| s.start_resolve(id, !now)).build(k));
+            }
+            if top.resolved {
+                f = f.child(el().grow(1.0)).child(Button::new("Fold").variant(ButtonVariant::Ghost).control_size(ControlSize::Mini).on_press(move |s: &mut State| {
+                    s.open_resolved.remove(&id);
+                    s.refresh_notes();
+                }).build(k));
+            }
+            f
         }
-        for r in &replies {
-            let text = match editing(s, r.id) {
-                Some(d) => editor(&d.edit, 4, "Save", k),
-                None => comment_md(s, r.id, &r.body, k),
-            };
-            body = body.child(col().w_full().gap(4.0).pl(10.0).border_sides([0.0, 0.0, 0.0, 1.0], c.border_weak)
-                .child(row().w_full().gap(8.0).center_y().child(small(r.author.clone(), k, c.text_muted)).child(el().grow(1.0)).child(edit_button(s, r, Place::Line, k)))
-                .child(text));
-        }
-        let head = row().gap(8.0).center_y()
-            .child(text(top.author.clone()).font(k.ty.small_medium).color(c.text_base))
-            .child(small(if replies.is_empty() { "comment".to_string() } else { format!("{} replies", replies.len()) }, k, c.text_faint))
-            .child(el().grow(1.0))
-            .child(edit_button(s, top, Place::Line, k));
-    (head, body)
+    };
+    (head, body.child(foot))
 }
 
 /// Whether a line thread shows with bots hidden: a person wrote in it.
@@ -425,6 +464,10 @@ fn review_bar(s: &State, i: &Item, k: &Kit) -> El {
             .child(TextArea::new(&d.edit).width(None).rows(3).on_edit(|s: &mut State| &mut s.draft.as_mut().unwrap().edit).build(k))
             .child(row().w_full().gap(8.0).child(el().grow(1.0))
                 .child(Button::new("Submit review").variant(ButtonVariant::Contrast).control_size(ControlSize::Small).shortcut("⌘↵").on_press(|s: &mut State| s.send_draft()).build(k)));
+    }
+    // A draft written in the diff or the description has its own buttons; the bar would cover them.
+    if s.draft.as_ref().is_some_and(|d| d.pr == num && matches!(d.kind, DraftKind::Comment | DraftKind::Reply | DraftKind::Resolve(_) | DraftKind::Edit(_) | DraftKind::Note | DraftKind::Body)) {
+        return el();
     }
     // Merging and closing draft here too, over the diff, and go out only on ⌘↵.
     if s.draft.as_ref().is_some_and(|d| d.pr == num && matches!(d.kind, DraftKind::Squash | DraftKind::Rebase | DraftKind::AutoSquash | DraftKind::Close)) {
@@ -684,7 +727,7 @@ fn comments_tab(s: &State, k: &Kit) -> El {
         return col().padding(18.0).child(small("Loading comments…", k, c.text_faint));
     };
     let mut rows: Vec<(String, El)> = Vec::new();
-    let entry = |x: &Comment, place: String, outdated: bool, replies: usize| {
+    let entry = |x: &Comment, place: String, outdated: bool, replies: usize, resolved: bool| {
         let id = x.id;
         let verb = match x.state.as_str() {
             "APPROVED" => Some(("approved", c.success.icon)),
@@ -700,6 +743,9 @@ fn comments_tab(s: &State, k: &Kit) -> El {
             head = head.child(small(v, k, color));
         }
         let mut meta = row().w_full().gap(6.0).center_y();
+        if resolved {
+            meta = meta.child(Badge::new("Resolved").variant(BadgeVariant::Success).build(k));
+        }
         if outdated {
             meta = meta.child(Badge::new("Outdated").variant(BadgeVariant::Subtle).build(k));
         }
@@ -719,13 +765,13 @@ fn comments_tab(s: &State, k: &Kit) -> El {
         let ok = placed(s, top);
         let line = if ok { top.line } else { top.original_line };
         let replies = d.comments.iter().filter(|r| r.reply_to == top.id).count();
-        rows.push((top.created_at.clone(), entry(top, format!("{file}:{line}"), !ok, replies)));
+        rows.push((top.created_at.clone(), entry(top, format!("{file}:{line}"), !ok, replies, top.resolved)));
     }
     for x in d.conversation.iter().filter(|x| s.show_bots || !is_bot(&x.author)) {
         if x.body.trim().is_empty() && x.state.is_empty() {
             continue;
         }
-        rows.push((x.created_at.clone(), entry(x, "Conversation".into(), false, 0)));
+        rows.push((x.created_at.clone(), entry(x, "Conversation".into(), false, 0, false)));
     }
     rows.sort_by(|a, b| a.0.cmp(&b.0));
     if rows.is_empty() {

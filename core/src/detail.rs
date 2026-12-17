@@ -51,6 +51,12 @@ pub struct Comment {
     /// For a review in the conversation: APPROVED, CHANGES_REQUESTED or COMMENTED. Empty for comments.
     #[serde(default)]
     pub state: String,
+    /// The GitHub node ID of the review thread this line comment is in; "" when unknown.
+    #[serde(default)]
+    pub thread: String,
+    /// Its thread is marked resolved on GitHub.
+    #[serde(default)]
+    pub resolved: bool,
 }
 
 /// The PR's review comments, oldest first.
@@ -70,10 +76,72 @@ pub fn comments(pr: &Pr) -> Result<Vec<Comment>, String> {
             original_line: c["original_line"].as_u64().unwrap_or(0) as u32,
             reply_to: c["in_reply_to_id"].as_u64().unwrap_or(0),
             created_at: c["created_at"].as_str().unwrap_or_default().to_string(),
-            state: String::new(),
+            ..Default::default()
         }));
     }
+    // Threads and whether they're resolved exist only in GraphQL. Without them the comments
+    // still show, as open threads with no Resolve button.
+    if let Ok(meta) = threads(pr) {
+        mark_threads(&mut out, &meta);
+    }
     Ok(out)
+}
+
+/// Each review thread's first comment ID → (thread node ID, resolved).
+fn threads(pr: &Pr) -> Result<std::collections::HashMap<u64, (String, bool)>, String> {
+    const Q: &str = "query($owner:String!,$name:String!,$n:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$n){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:1){nodes{databaseId}}}}}}}";
+    let repo = crate::repo();
+    let (owner, name) = repo.split_once('/').ok_or("no repository set")?;
+    let mut out = std::collections::HashMap::new();
+    let mut after: Option<String> = None;
+    loop {
+        let (q, o, nm, n) = (format!("query={Q}"), format!("owner={owner}"), format!("name={name}"), format!("n={}", pr.number));
+        let a = after.as_ref().map(|c| format!("after={c}"));
+        let mut args = vec!["api", "graphql", "-f", &q, "-f", &o, "-f", &nm, "-F", &n];
+        if let Some(a) = &a {
+            args.extend(["-f", a.as_str()]);
+        }
+        let v: Value = serde_json::from_str(&crate::github::gh_api(&args)?).map_err(|e| e.to_string())?;
+        let t = &v["data"]["repository"]["pullRequest"]["reviewThreads"];
+        for node in t["nodes"].as_array().into_iter().flatten() {
+            if let Some(first) = node["comments"]["nodes"][0]["databaseId"].as_u64() {
+                out.insert(first, (node["id"].as_str().unwrap_or_default().to_string(), node["isResolved"].as_bool().unwrap_or(false)));
+            }
+        }
+        match t["pageInfo"]["endCursor"].as_str().filter(|_| t["pageInfo"]["hasNextPage"].as_bool() == Some(true)) {
+            Some(c) => after = Some(c.to_string()),
+            None => break,
+        }
+    }
+    Ok(out)
+}
+
+/// Gives every comment its thread's ID and resolved state, found by the thread's first comment.
+fn mark_threads(comments: &mut [Comment], meta: &std::collections::HashMap<u64, (String, bool)>) {
+    for c in comments.iter_mut() {
+        let top = if c.reply_to == 0 { c.id } else { c.reply_to };
+        if let Some((id, resolved)) = meta.get(&top) {
+            (c.thread, c.resolved) = (id.clone(), *resolved);
+        }
+    }
+}
+
+/// Replies in the review thread that comment `top` starts. Only runs after ⌘Enter on its draft.
+pub fn reply(pr: &Pr, top: u64, body: &str) -> Result<String, String> {
+    if crate::demo::on() { return Ok(crate::demo::NOT_SENT.into()); }
+    let b = format!("body={body}");
+    crate::github::gh_api(&["api", "-X", "POST", &format!("repos/{REPO}/pulls/{}/comments/{top}/replies", pr.number), "-f", &b])?;
+    Ok(format!("Replied on #{}", pr.number))
+}
+
+/// Marks a review thread resolved, or open again. Only runs after ⌘Enter on its draft.
+pub fn set_resolved(pr: &Pr, thread: &str, resolved: bool) -> Result<String, String> {
+    if crate::demo::on() { return Ok(crate::demo::NOT_SENT.into()); }
+    let m = if resolved { "resolveReviewThread" } else { "unresolveReviewThread" };
+    let q = format!("query=mutation($id:ID!){{{m}(input:{{threadId:$id}}){{thread{{isResolved}}}}}}");
+    let id = format!("id={thread}");
+    crate::github::gh_api(&["api", "graphql", "-f", &q, "-f", &id])?;
+    Ok(format!("{} a thread on #{}", if resolved { "Resolved" } else { "Reopened" }, pr.number))
 }
 
 /// The PR's conversation, oldest first: its top-level comments and the reviews that say
@@ -154,4 +222,19 @@ pub fn edit_comment(pr: &Pr, place: Place, id: u64, body: &str) -> Result<String
     };
     crate::github::gh_api(&["api", "-X", method, &path, "-f", &b])?;
     Ok(format!("Edited your comment on #{}", pr.number))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replies_take_their_threads_state() {
+        let c = |id, reply_to| Comment { id, reply_to, ..Default::default() };
+        let mut cs = vec![c(1, 0), c(2, 1), c(3, 0), c(4, 3), c(5, 0)];
+        let meta = [(1, ("T1".to_string(), true)), (3, ("T3".to_string(), false))].into_iter().collect();
+        mark_threads(&mut cs, &meta);
+        let got: Vec<(&str, bool)> = cs.iter().map(|c| (c.thread.as_str(), c.resolved)).collect();
+        assert_eq!(got, [("T1", true), ("T1", true), ("T3", false), ("T3", false), ("", false)]);
+    }
 }

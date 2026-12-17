@@ -71,6 +71,10 @@ pub enum DraftKind {
     Edit(baton_core::detail::Place),
     /// A message to the workstream thread of `Draft::pr`, written in its catch-up card.
     Thread,
+    /// A reply in a review thread, written under it; `Draft::target` is the thread's first comment.
+    Reply,
+    /// Marking a review thread resolved (true) or open again (false); `Draft::target` as for Reply.
+    Resolve(bool),
 }
 
 impl DraftKind {
@@ -89,6 +93,18 @@ impl DraftKind {
             DraftKind::Note => "note",
             DraftKind::Edit(_) => "edit",
             DraftKind::Thread => "thread",
+            DraftKind::Reply => "reply",
+            DraftKind::Resolve(_) => "resolve",
+        }
+    }
+}
+
+impl Draft {
+    /// Where the draft is kept: one per comment for drafts that belong to one.
+    fn key(&self) -> String {
+        match self.kind {
+            DraftKind::Reply | DraftKind::Edit(_) => format!("{}:{}", self.kind.key(), self.target),
+            k => k.key().to_string(),
         }
     }
 }
@@ -115,7 +131,8 @@ pub struct Detail {
 enum Msg {
     Synced(Result<Snapshot, String>),
     Brief(u32, Result<Brief, String>),
-    Sent(u32, DraftKind, Result<String, String>),
+    /// A send finished: the PR, the draft's kind and target, and what GitHub (or the thread) said.
+    Sent(u32, DraftKind, u64, Result<String, String>),
     Detail(u32, Vec<baton_core::Check>, Vec<baton_core::Comment>, Vec<baton_core::Comment>),
     Image(String, Vec<u8>),
     /// A video from a PR body, downloaded to Baton's cache, or None when it couldn't be.
@@ -175,6 +192,8 @@ pub struct State {
     pub media: Option<String>,
     /// Long comments opened with Show all, by id.
     pub expanded: HashSet<u64>,
+    /// Resolved review threads opened to read, by their first comment's id.
+    pub open_resolved: HashSet<u64>,
     pub ask: Option<AskChat>,
     /// ?: the keys this screen takes.
     pub help: bool,
@@ -841,6 +860,11 @@ impl State {
     /// else (a PR comment, a review, an outdated thread) in the conversation above the diff.
     pub fn jump_to_comment(&mut self, id: u64, tx: &mut Tx) {
         let Some(d) = self.detail.as_ref().filter(|d| d.pr == self.diff_for) else { return };
+        // A resolved thread you jump to opens, so you land on what it says.
+        if d.comments.iter().any(|c| c.id == id && c.resolved) && self.open_resolved.insert(id) {
+            self.refresh_notes();
+        }
+        let Some(d) = self.detail.as_ref().filter(|d| d.pr == self.diff_for) else { return };
         let line = d.comments.iter().find(|c| c.id == id).filter(|c| pr::placed(self, c)).map(|c| (c.path.clone(), c.line, c.author.clone()));
         // An outdated thread whose file is in the diff sits at the top of that file.
         let outdated = d.comments.iter().find(|c| c.id == id && c.line == 0).and_then(|c| pr::file_top(&self.diff, &c.path).map(|at| (at, c.author.clone())));
@@ -917,7 +941,7 @@ impl State {
             DraftKind::Squash | DraftKind::Rebase | DraftKind::AutoSquash => format!("{} (#{n})", i.pr.title),
             DraftKind::Close => String::new(),
             DraftKind::Body => i.pr.body.clone(),
-            DraftKind::Note | DraftKind::Edit(_) | DraftKind::Thread => String::new(),
+            DraftKind::Note | DraftKind::Edit(_) | DraftKind::Thread | DraftKind::Reply | DraftKind::Resolve(_) => String::new(),
             DraftKind::Approve | DraftKind::Comment | DraftKind::Review => String::new(),
             DraftKind::RequestChanges => self.briefs.get(&n).map(|b| b.looks.iter().map(|l| format!("- {}:{}: {}", l.path, l.line, l.note)).collect::<Vec<_>>().join("\n")).unwrap_or_default(),
         };
@@ -941,6 +965,23 @@ impl State {
         self.refresh_notes();
     }
 
+    /// Opens a reply under the review thread that comment `top` starts.
+    pub fn start_reply(&mut self, top: u64) {
+        self.save_draft();
+        let mut d = Draft { pr: self.diff_for, kind: DraftKind::Reply, edit: TextEdit::new(String::new()), at: None, target: top };
+        d.edit = TextEdit::new(baton_core::db::draft(d.pr, &d.key()).unwrap_or_default());
+        d.edit.focused = true;
+        self.draft = Some(d);
+        self.refresh_notes();
+    }
+
+    /// Asks to resolve (or reopen) the review thread that comment `top` starts; ⌘Enter sends it.
+    pub fn start_resolve(&mut self, top: u64, resolved: bool) {
+        self.save_draft();
+        self.draft = Some(Draft { pr: self.diff_for, kind: DraftKind::Resolve(resolved), edit: TextEdit::new(String::new()), at: None, target: top });
+        self.refresh_notes();
+    }
+
     /// Fetches the PR's checks, review comments and conversation again.
     fn reload_detail(&mut self) {
         if let Some(pr) = self.item(self.diff_for).map(|i| i.pr.clone()) {
@@ -951,17 +992,15 @@ impl State {
     /// Keeps the open draft in the database, so it survives a restart until sent or discarded.
     fn save_draft(&self) {
         if let Some(d) = &self.draft {
-            baton_core::db::put_draft(d.pr, d.kind.key(), &d.edit.text);
+            baton_core::db::put_draft(d.pr, &d.key(), &d.edit.text);
         }
     }
 
     pub fn discard_draft(&mut self) {
         if let Some(d) = self.draft.take() {
-            baton_core::db::drop_draft(d.pr, d.kind.key());
-        if d.kind == DraftKind::Comment {
-            self.refresh_notes();
-        }
-            if d.kind == DraftKind::Comment {
+            baton_core::db::drop_draft(d.pr, &d.key());
+            // Drafts drawn in the diff leave it, so its notes are rebuilt.
+            if matches!(d.kind, DraftKind::Comment | DraftKind::Edit(_) | DraftKind::Reply | DraftKind::Resolve(_)) {
                 self.refresh_notes();
             }
         }
@@ -969,7 +1008,12 @@ impl State {
 
     pub fn send_draft(&mut self) {
         let Some(d) = self.draft.take() else { return };
-        baton_core::db::drop_draft(d.pr, d.kind.key());
+        baton_core::db::drop_draft(d.pr, &d.key());
+        if matches!(d.kind, DraftKind::Reply | DraftKind::Resolve(_)) {
+            self.refresh_notes();
+        }
+        // A resolve names its thread by GitHub's node ID, which only the loaded comments know.
+        let thread = self.detail.as_ref().and_then(|x| x.comments.iter().find(|c| c.id == d.target)).map(|c| c.thread.clone()).unwrap_or_default();
         let Some(item) = self.item(d.pr).cloned() else { return };
         let text = d.edit.text.clone();
         let at = d.at.clone();
@@ -989,6 +1033,9 @@ impl State {
             DraftKind::Body => "Saving the description…".into(),
             DraftKind::Note => "Posting the comment…".into(),
             DraftKind::Edit(_) => "Saving your edit…".into(),
+            DraftKind::Reply => "Posting the reply…".into(),
+            DraftKind::Resolve(true) => "Resolving the thread…".into(),
+            DraftKind::Resolve(false) => "Reopening the thread…".into(),
             DraftKind::Thread => format!("Sending to {}…", item.workstream.as_ref().map_or("the thread", |w| w.title.as_str())),
         };
         // The new description shows at once; the sync after the save confirms it.
@@ -1004,7 +1051,7 @@ impl State {
         let pr = d.pr;
         let kind = d.kind;
         self.spawn(move || {
-            Msg::Sent(pr, kind, match d.kind {
+            Msg::Sent(pr, kind, target, match d.kind {
                 DraftKind::Action => baton_core::act::send(&item, &text),
                 DraftKind::Approve => baton_core::act::review(&item, Verdict::Approve, &text),
                 DraftKind::RequestChanges => baton_core::act::review(&item, Verdict::RequestChanges, &text),
@@ -1016,6 +1063,9 @@ impl State {
                 DraftKind::Body => baton_core::detail::edit_body(&item.pr, &text),
                 DraftKind::Note => baton_core::detail::post_note(&item.pr, &text),
                 DraftKind::Edit(place) => baton_core::detail::edit_comment(&item.pr, place, target, &text),
+                DraftKind::Reply => baton_core::detail::reply(&item.pr, target, &text),
+                DraftKind::Resolve(_) if thread.is_empty() => Err("GitHub didn't say which thread this is; reload the PR".into()),
+                DraftKind::Resolve(r) => baton_core::detail::set_resolved(&item.pr, &thread, r),
                 DraftKind::Thread => match &item.workstream {
                     Some(w) => baton_core::act::to_thread(&w.id, &w.title, &text),
                     None => Err("This workstream has no thread".into()),
@@ -1064,6 +1114,7 @@ fn init() -> State {
         peek: false,
         media: None,
         expanded: HashSet::new(),
+        open_resolved: HashSet::new(),
         ask: None,
         hovered: 0,
         help: false,
@@ -1272,10 +1323,17 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                     s.catch_ups.insert(id, c);
                 }
             }
-            Msg::Sent(pr, kind, r) => {
+            Msg::Sent(pr, kind, target, r) => {
                 s.sending.remove(&pr);
                 // GitHub took the review: show your verdict now, then read the PR back to confirm.
                 let took = r.as_deref().is_ok_and(|m| m != baton_core::demo::NOT_SENT);
+                // The thread shows its new state now; the reload below confirms it.
+                if let (true, DraftKind::Resolve(now), Some(d)) = (took, kind, s.detail.as_mut().filter(|d| d.pr == pr)) {
+                    for c in d.comments.iter_mut().filter(|c| c.id == target || c.reply_to == target) {
+                        c.resolved = now;
+                    }
+                    s.refresh_notes();
+                }
                 if took && matches!(kind, DraftKind::Approve | DraftKind::RequestChanges) {
                     let state = if kind == DraftKind::Approve { "APPROVED" } else { "CHANGES_REQUESTED" };
                     let me = s.snap.viewer.clone();
@@ -1833,6 +1891,27 @@ fn main() {
                     Some(_) => s.media = Some(url),
                     None => {}
                 }
+            }),
+            // $BATON_PR with bots shown and a reply open under comment $BATON_REPLY.
+            ("pr-reply", |s| {
+                let n: u32 = std::env::var("BATON_PR").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                if s.item(n).is_none() {
+                    if let Ok(i) = baton_core::fetch_pr(n) {
+                        s.fetched.insert(n);
+                        s.snap.items.push(i);
+                    }
+                }
+                proto_detail(s, n);
+                s.side_tab = 1;
+                s.show_bots = true;
+                s.show_desc = false;
+                if let Some(id) = std::env::var("BATON_REPLY").ok().and_then(|v| v.parse().ok()) {
+                    s.start_reply(id);
+                    if let Some(d) = s.draft.as_mut() {
+                        d.edit = rune::TextEdit::new(String::from("Good catch, fixed in the next push."));
+                    }
+                }
+                s.refresh_notes();
             }),
             ("pr-comments", |s| {
                 proto_detail(s, 1198);
