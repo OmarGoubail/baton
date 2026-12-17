@@ -312,7 +312,8 @@ fn intro(s: &State, i: &Item, hidden: f32, k: &Kit) -> El {
             .child(row().w_full().gap(12.0)
                 .child(col().grow(1.0).shrink().min_w(0.0).gap(6.0)
                     .child(text(i.pr.title.clone()).font(rune::TextStyle { size: 22.0, line_height: 30.0, weight: 600.0, ..k.ty.body_medium }).color(c.text_strong).wrap())
-                    .child(small(format!("#{num} · {} · {} → {}", i.pr.author, i.pr.head, i.pr.base), k, c.text_faint).truncate()))
+                    .child(small(format!("#{num} · {} · {} → {}", i.pr.author, i.pr.head, i.pr.base), k, c.text_faint).truncate())
+                    .child(size_line(i, k)))
                 .child(desc_head))
             .child(desc)
             .child(el().w_full().h(1.0).fill(c.border_weak))
@@ -586,6 +587,26 @@ fn ask_panel(s: &State, k: &Kit) -> El {
             .child(small("↵ asks · ⌘L picks the lines or file again · Esc closes", k, c.text_faint)))
 }
 
+/// How big the PR is, as GitHub shows it: lines added and removed, a five-block bar of the
+/// split, and the total lines and files.
+fn size_line(i: &Item, k: &Kit) -> El {
+    let c = &k.c;
+    let (a, d) = (i.pr.additions, i.pr.deletions);
+    let total = a + d;
+    let green = if total == 0 { 0 } else { ((a as f32 / total as f32) * 5.0).round() as u32 };
+    let mut bar = row().gap(2.0).center_y();
+    for n in 0..5 {
+        let fill = if total == 0 { c.border_base } else if n < green { c.success.icon } else { c.danger.icon };
+        bar = bar.child(el().size(8.0, 8.0).radius(2.0).fill(fill));
+    }
+    let files = if i.pr.files == 1 { "1 file".to_string() } else { format!("{} files", i.pr.files) };
+    row().gap(10.0).center_y()
+        .child(text(format!("+{a}")).font(k.ty.mono).color(c.success.icon))
+        .child(text(format!("−{d}")).font(k.ty.mono).color(c.danger.icon))
+        .child(bar)
+        .child(small(format!("{total} lines changed in {files}"), k, c.text_muted))
+}
+
 /// Whether the diff can place this line comment; one it can't shows in the conversation.
 pub fn placed(s: &State, x: &Comment) -> bool {
     x.line > 0 && s.diff.files().iter().any(|f| f.path() == x.path || f.path().ends_with(&x.path) || x.path.ends_with(f.path()))
@@ -664,9 +685,14 @@ fn comment_count(s: &State) -> usize {
 fn side(s: &State, i: &Item, k: &Kit) -> El {
     let c = &k.c;
     let num = i.pr.number;
-    let label = format!("Comments {}", comment_count(s));
+    // width(None) has the control fill the panel itself, so its indicator and segments line up.
     let tabs = row().w_full().padding(12.0).border_sides([0.0, 0.0, 1.0, 0.0], c.border_weak)
-        .child(SegmentedControl::new(&["Details", label.as_str()], Some(s.side_tab.min(1))).on_pick(|s: &mut State, n, _: &mut Tx| s.side_tab = n).build(k).w_full());
+        .child(SegmentedControl::new(&["Details", "Comments"], Some(s.side_tab.min(1)))
+            .as_tabs()
+            .width(None)
+            .trailing(1, Badge::new(comment_count(s).to_string()).variant(BadgeVariant::Subtle).build(k))
+            .on_pick(|s: &mut State, n, _: &mut Tx| s.side_tab = n)
+            .build(k));
     if s.side_tab == 1 {
         return col().w(340.0).h_full().fill(c.bg_deep).border_sides([0.0, 0.0, 0.0, 1.0], c.border_weak)
             .child(tabs)
@@ -968,6 +994,16 @@ fn conversation(s: &State, k: &Kit) -> El {
     let Some(d) = s.detail.as_ref().filter(|d| d.pr == s.diff_for) else {
         return small("Loading the conversation…", k, c.text_faint);
     };
+    // Record where each item sat last frame, from the band's top, for the Comments tab.
+    if let Some(top) = rune::memo::layout("pr-intro") {
+        let mut at = s.conv_at.borrow_mut();
+        at.clear();
+        for id in d.conversation.iter().map(|x| x.id).chain(d.comments.iter().filter(|x| x.reply_to == 0).map(|x| x.id)) {
+            if let Some(r) = rune::memo::layout(&format!("conv-{id}")) {
+                at.insert(id, r[1] - top[1]);
+            }
+        }
+    }
     // A run of comments from one bot folds into one line: how many, and the latest one's gist.
     let mut items: Vec<(String, El)> = Vec::new();
     let mut run: Vec<&Comment> = Vec::new();

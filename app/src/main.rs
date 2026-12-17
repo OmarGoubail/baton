@@ -222,6 +222,9 @@ pub struct State {
     /// height as last laid out: the wheel moves them first, then the diff.
     pub intro_scroll: f32,
     pub intro_h: std::rc::Rc<std::cell::Cell<f32>>,
+    /// Where each conversation item sits in the description band, by comment id, as last laid
+    /// out. Only the view can read layout, so it writes these for the Comments tab's clicks.
+    pub conv_at: std::rc::Rc<std::cell::RefCell<HashMap<u64, f32>>>,
     /// How far each list (by screen and view) is scrolled, so Back from a PR lands where you were.
     pub list_scroll: std::rc::Rc<std::cell::RefCell<HashMap<String, f32>>>,
     pub briefing: HashSet<u32>,
@@ -847,8 +850,8 @@ impl State {
             self.show_intro();
         }
         // Scroll the description band so the comment sits near the top.
-        let at = rune::memo::layout(&format!("conv-{id}")).zip(rune::memo::layout("pr-intro"));
-        self.intro_scroll = at.map_or(0.0, |(r, top)| (r[1] - top[1] - 16.0).clamp(0.0, self.intro_h.get()));
+        let at = self.conv_at.borrow().get(&id).copied();
+        self.intro_scroll = at.map_or(0.0, |y| (y - 16.0).clamp(0.0, self.intro_h.get()));
     }
 
     /// 1–3: jumps to the brief's numbered places to look.
@@ -1076,6 +1079,7 @@ fn init() -> State {
         diff_top: Default::default(),
         intro_scroll: 0.0,
         intro_h: Default::default(),
+        conv_at: Default::default(),
         list_scroll: Default::default(),
         briefing: HashSet::new(),
         failed_briefs: HashSet::new(),
@@ -1731,6 +1735,18 @@ fn main() {
                 s.open_pr(1216);
                 s.show_desc = false;
                 s.start_draft(1216, DraftKind::Squash);
+            }),
+            ("pr-env", |s| {
+                // A real PR by number ($BATON_PR) with its comments loaded, Comments tab open.
+                let n: u32 = std::env::var("BATON_PR").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                if s.item(n).is_none() {
+                    if let Ok(i) = baton_core::fetch_pr(n) {
+                        s.fetched.insert(n);
+                        s.snap.items.push(i);
+                    }
+                }
+                proto_detail(s, n);
+                s.side_tab = 1;
             }),
             ("pr-comments", |s| {
                 proto_detail(s, 1198);
