@@ -1,0 +1,15 @@
+[package]
+name = "baton-app"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "baton-app"
+path = "src/main.rs"
+
+[dependencies]
+baton-core.workspace = true
+rune.workspace = true
+rune-kit = { workspace = true, features = ["markdown", "mermaid"] }
+ureq = "2"
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "cd10678fe8d175fb58527dd3a7871983a7b887d6" }

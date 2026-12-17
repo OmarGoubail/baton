@@ -1,0 +1,1687 @@
+{
+ "repo": "orbit-hq/orbit",
+ "viewer": "maya-chen",
+ "members": [
+  "sam-okafor",
+  "lena-park",
+  "diego-ruiz",
+  "priya-nair",
+  "tom-becker"
+ ],
+ "sections": [
+  {
+   "id": "platform",
+   "name": "Platform team",
+   "members": [
+    "sam-okafor",
+    "lena-park",
+    "diego-ruiz",
+    "priya-nair",
+    "tom-becker"
+   ]
+  }
+ ],
+ "workstreams": {
+  "billing": {
+   "id": "T-demo-billing",
+   "title": "Usage-based billing",
+   "state": "idle"
+  },
+  "search": {
+   "id": "T-demo-search",
+   "title": "Search v2",
+   "state": "idle"
+  },
+  "onboarding": {
+   "id": "T-demo-onboarding",
+   "title": "Onboarding checklist",
+   "state": "idle"
+  },
+  "ratelimit": {
+   "id": "T-demo-ratelimit",
+   "title": "API key rate limits",
+   "state": "running_tools"
+  },
+  "flaky": {
+   "id": "T-demo-flaky",
+   "title": "Flaky tests",
+   "state": "idle"
+  }
+ },
+ "prs": [
+  {
+   "kind": "mine",
+   "ws": "billing",
+   "pr": {
+    "number": 1201,
+    "title": "Billing 1/4: add a usage_events table",
+    "url": "https://github.com/orbit-hq/orbit/pull/1201",
+    "body": "First PR of usage-based billing. It adds the table that each billable event lands in, and nothing writes to it yet.\n\n```mermaid\nflowchart LR\n  A[API call] --> B[usage_events]\n  B --> C[daily rollup]\n  C --> D[Billing page]\n```\n\n### Testing\n- `npm run db:migrate` on a fresh database.\n",
+    "author": "maya-chen",
+    "draft": false,
+    "head": "maya/billing-1-usage-table",
+    "base": "main",
+    "head_sha": "35e4b8b47e283905d245bda77d57cb8bc94b225d",
+    "additions": 27,
+    "deletions": 0,
+    "files": 2,
+    "review_decision": "APPROVED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [],
+    "approved_by": [
+     "sam-okafor"
+    ],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-1500",
+    "labels": [],
+    "reviews": [
+     [
+      "sam-okafor",
+      "APPROVED"
+     ]
+    ]
+   }
+  },
+  {
+   "kind": "mine",
+   "ws": "billing",
+   "pr": {
+    "number": 1202,
+    "title": "Billing 2/4: record each API call as a usage event",
+    "url": "https://github.com/orbit-hq/orbit/pull/1202",
+    "body": "Every authenticated API call now writes one `api_call` usage event. The write happens after the response, so a slow insert never delays the caller.\n\n### Testing\n- Call `GET /api/projects` and check that `usage_events` has one new row.\n",
+    "author": "maya-chen",
+    "draft": false,
+    "head": "maya/billing-2-record-calls",
+    "base": "maya/billing-1-usage-table",
+    "head_sha": "334de6537b159dc851a0c2dbd7a897ce0a38a068",
+    "additions": 16,
+    "deletions": 0,
+    "files": 2,
+    "review_decision": "REVIEW_REQUIRED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-1320",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "mine",
+   "ws": "billing",
+   "pr": {
+    "number": 1203,
+    "title": "Billing 3/4: roll usage up by day",
+    "url": "https://github.com/orbit-hq/orbit/pull/1203",
+    "body": "A nightly job sums yesterday's usage events into `usage_daily`, one row per workspace and kind. The Billing page reads only the daily rows.\n",
+    "author": "maya-chen",
+    "draft": false,
+    "head": "maya/billing-3-rollup",
+    "base": "maya/billing-2-record-calls",
+    "head_sha": "7d2ba076a3910e7a76a3305add0b4ee0c646e3e7",
+    "additions": 39,
+    "deletions": 0,
+    "files": 3,
+    "review_decision": "REVIEW_REQUIRED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-1100",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "mine",
+   "ws": "billing",
+   "pr": {
+    "number": 1204,
+    "title": "Billing 4/4: show this month's usage on the Billing page",
+    "url": "https://github.com/orbit-hq/orbit/pull/1204",
+    "body": "The Billing page shows API calls this month against the plan's limit, with a bar that turns amber at 80%.\n\n| Before | After |\n| --- | --- |\n| Plan only | Plan and usage |\n",
+    "author": "maya-chen",
+    "draft": false,
+    "head": "maya/billing-4-page",
+    "base": "maya/billing-3-rollup",
+    "head_sha": "bfc6969b7c0d8362a4e9b97c5b46b753932e315f",
+    "additions": 24,
+    "deletions": 0,
+    "files": 2,
+    "review_decision": "REVIEW_REQUIRED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-900",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "mine",
+   "ws": "search",
+   "pr": {
+    "number": 1186,
+    "title": "Search 1/3: add a search_documents table with a tsvector index",
+    "url": "https://github.com/orbit-hq/orbit/pull/1186",
+    "body": "Draft. The table search reads from, kept in step with projects and tasks by later PRs.\n",
+    "author": "maya-chen",
+    "draft": true,
+    "head": "maya/search-1-documents",
+    "base": "main",
+    "head_sha": "89f9b62be250a8b4e1d4ec0edd4aa5614f135731",
+    "additions": 10,
+    "deletions": 0,
+    "files": 1,
+    "review_decision": "",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-4300",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "mine",
+   "ws": "search",
+   "pr": {
+    "number": 1187,
+    "title": "Search 2/3: index projects and tasks when they change",
+    "url": "https://github.com/orbit-hq/orbit/pull/1187",
+    "body": "Draft. Writes a search document in the same transaction as each project or task write.\n",
+    "author": "maya-chen",
+    "draft": true,
+    "head": "maya/search-2-index",
+    "base": "maya/search-1-documents",
+    "head_sha": "a020024ad6b4c2bb0e02007ecf594d0efcc5e2a9",
+    "additions": 10,
+    "deletions": 0,
+    "files": 1,
+    "review_decision": "",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-4100",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "mine",
+   "ws": "search",
+   "pr": {
+    "number": 1191,
+    "title": "Search 3/3: a search box in the top bar",
+    "url": "https://github.com/orbit-hq/orbit/pull/1191",
+    "body": "Draft. ⌘K opens a search box that lists projects and tasks as you type.\n",
+    "author": "maya-chen",
+    "draft": true,
+    "head": "maya/search-3-box",
+    "base": "maya/search-2-index",
+    "head_sha": "6c343067c4e2ed69edb8a3f0223400879da39291",
+    "additions": 17,
+    "deletions": 0,
+    "files": 1,
+    "review_decision": "",
+    "mergeable": "MERGEABLE",
+    "checks": "PENDING",
+    "requested": [],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-3900",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "mine",
+   "ws": "onboarding",
+   "pr": {
+    "number": 1176,
+    "title": "Onboarding 1/2: track which checklist steps a workspace has done",
+    "url": "https://github.com/orbit-hq/orbit/pull/1176",
+    "body": "Stores each finished onboarding step, so the checklist survives a reload.\n",
+    "author": "maya-chen",
+    "draft": false,
+    "head": "maya/onboarding-1-steps",
+    "base": "main",
+    "head_sha": "6f9f9485c2a48956d5563a0576138d80f610a0ac",
+    "additions": 7,
+    "deletions": 1,
+    "files": 1,
+    "review_decision": "REVIEW_REQUIRED",
+    "mergeable": "CONFLICTING",
+    "checks": "SUCCESS",
+    "requested": [],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-5200",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "mine",
+   "ws": "onboarding",
+   "pr": {
+    "number": 1177,
+    "title": "Onboarding 2/2: show the checklist on the home page",
+    "url": "https://github.com/orbit-hq/orbit/pull/1177",
+    "body": "Shows the checklist until every step is done.\n",
+    "author": "maya-chen",
+    "draft": false,
+    "head": "maya/onboarding-2-checklist",
+    "base": "maya/onboarding-1-steps",
+    "head_sha": "d0a52ba8ede4f200e05dc4b8d2d335358db9af3e",
+    "additions": 21,
+    "deletions": 0,
+    "files": 1,
+    "review_decision": "REVIEW_REQUIRED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-5000",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "mine",
+   "ws": "ratelimit",
+   "pr": {
+    "number": 1209,
+    "title": "Rate-limit API keys per minute by plan",
+    "url": "https://github.com/orbit-hq/orbit/pull/1209",
+    "body": "Each API key gets a per-minute budget from its plan. A call over budget gets `429` with a `retry-after` header.\n\n### Testing\n- Send 61 calls in a minute with a free-plan key. The 61st gets `429`.\n",
+    "author": "maya-chen",
+    "draft": false,
+    "head": "maya/api-rate-limits",
+    "base": "main",
+    "head_sha": "d3792343ce2593050dae2a7f284754700248d76f",
+    "additions": 21,
+    "deletions": 0,
+    "files": 2,
+    "review_decision": "CHANGES_REQUESTED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [],
+    "approved_by": [],
+    "changes_by": [
+     "diego-ruiz"
+    ],
+    "waiting_threads": 2,
+    "updated_at": "-700",
+    "labels": [],
+    "reviews": [
+     [
+      "diego-ruiz",
+      "CHANGES_REQUESTED"
+     ]
+    ]
+   }
+  },
+  {
+   "kind": "mine",
+   "ws": "flaky",
+   "pr": {
+    "number": 1215,
+    "title": "Wait for the webhook request instead of sleeping 50 ms",
+    "url": "https://github.com/orbit-hq/orbit/pull/1215",
+    "body": "The webhook test slept 50 ms and failed on slow runners. It now waits for the request itself.\n",
+    "author": "maya-chen",
+    "draft": false,
+    "head": "maya/flaky-webhook-test",
+    "base": "main",
+    "head_sha": "b6fb96f0facbdd12ac3ca22f5931354726a261d1",
+    "additions": 1,
+    "deletions": 1,
+    "files": 1,
+    "review_decision": "REVIEW_REQUIRED",
+    "mergeable": "MERGEABLE",
+    "checks": "FAILURE",
+    "requested": [],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-240",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "mine",
+   "ws": "flaky",
+   "pr": {
+    "number": 1216,
+    "title": "Freeze the clock in the due date tests",
+    "url": "https://github.com/orbit-hq/orbit/pull/1216",
+    "body": "The due date tests read the real clock and failed around midnight UTC.\n",
+    "author": "maya-chen",
+    "draft": false,
+    "head": "maya/flaky-due-dates",
+    "base": "main",
+    "head_sha": "a7a7015550556563cc3683a920a328419d1d84fd",
+    "additions": 11,
+    "deletions": 0,
+    "files": 1,
+    "review_decision": "APPROVED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [],
+    "approved_by": [
+     "lena-park"
+    ],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-180",
+    "labels": [],
+    "reviews": [
+     [
+      "lena-park",
+      "APPROVED"
+     ]
+    ]
+   }
+  },
+  {
+   "kind": "mine",
+   "ws": null,
+   "pr": {
+    "number": 1220,
+    "title": "Bump vite to 6.1.0",
+    "url": "https://github.com/orbit-hq/orbit/pull/1220",
+    "body": "Routine bump.\n",
+    "author": "maya-chen",
+    "draft": false,
+    "head": "maya/bump-vite",
+    "base": "main",
+    "head_sha": "fa366579c77b13d249f5bef536d6cef0b615d54e",
+    "additions": 1,
+    "deletions": 1,
+    "files": 1,
+    "review_decision": "REVIEW_REQUIRED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-60",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "requested",
+   "ws": null,
+   "pr": {
+    "number": 1198,
+    "title": "Retry failed webhook deliveries with exponential backoff",
+    "url": "https://github.com/orbit-hq/orbit/pull/1198",
+    "body": "A failed delivery is retried up to 6 times, after 1, 2, 4, 8, 16 and 32 minutes. After the last try the delivery is marked failed and the workspace admin gets an email.\n\n### Why\nCustomers lose events when their endpoint has a short outage.\n",
+    "author": "sam-okafor",
+    "draft": false,
+    "head": "sam/webhook-retries",
+    "base": "main",
+    "head_sha": "f7f4a617e10b5f858bf39dabc8bcb02b2fb11a66",
+    "additions": 23,
+    "deletions": 3,
+    "files": 2,
+    "review_decision": "REVIEW_REQUIRED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [
+     "maya-chen"
+    ],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-400",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "requested",
+   "ws": null,
+   "pr": {
+    "number": 1211,
+    "title": "Keep the picked due date in the user's time zone",
+    "url": "https://github.com/orbit-hq/orbit/pull/1211",
+    "body": "`new Date(\"2026-03-11\")` parses as UTC midnight, so users west of UTC saw the day before. The picker now builds the date in local time.\n",
+    "author": "lena-park",
+    "draft": false,
+    "head": "lena/due-date-timezone",
+    "base": "main",
+    "head_sha": "47fc3aa802b696479f9352f0145228f63088b3d1",
+    "additions": 2,
+    "deletions": 2,
+    "files": 1,
+    "review_decision": "REVIEW_REQUIRED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [
+     "maya-chen"
+    ],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-520",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "requested",
+   "ws": null,
+   "pr": {
+    "number": 1192,
+    "title": "Export the audit log as CSV",
+    "url": "https://github.com/orbit-hq/orbit/pull/1192",
+    "body": "Admins can download the last 90 days of the audit log as a CSV from Settings → Security.\n",
+    "author": "kenji-ito",
+    "draft": false,
+    "head": "kenji/audit-csv",
+    "base": "main",
+    "head_sha": "616013343031320a3c9a5d4e7590f1a2941b37b6",
+    "additions": 18,
+    "deletions": 0,
+    "files": 1,
+    "review_decision": "REVIEW_REQUIRED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [
+     "maya-chen"
+    ],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-2600",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "team",
+   "ws": null,
+   "pr": {
+    "number": 1205,
+    "title": "Cache project roles for the length of a request",
+    "url": "https://github.com/orbit-hq/orbit/pull/1205",
+    "body": "A task list page asked for the same project role up to 40 times. Roles are now cached on the request.\n",
+    "author": "diego-ruiz",
+    "draft": false,
+    "head": "diego/permission-cache",
+    "base": "main",
+    "head_sha": "d98282ed7d27bab0fd6540e53a05864a9659bb41",
+    "additions": 8,
+    "deletions": 5,
+    "files": 1,
+    "review_decision": "REVIEW_REQUIRED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [
+     "lena-park"
+    ],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-800",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "team",
+   "ws": null,
+   "pr": {
+    "number": 1213,
+    "title": "Drop the legacy_invites table",
+    "url": "https://github.com/orbit-hq/orbit/pull/1213",
+    "body": "Nothing has read `legacy_invites` since March. This drops it.\n",
+    "author": "priya-nair",
+    "draft": false,
+    "head": "priya/drop-legacy-invites",
+    "base": "main",
+    "head_sha": "c6f3649aae3c893ab27218fd23b658e1d386d125",
+    "additions": 2,
+    "deletions": 0,
+    "files": 1,
+    "review_decision": "REVIEW_REQUIRED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [
+     "sam-okafor"
+    ],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-1000",
+    "labels": [],
+    "reviews": []
+   }
+  },
+  {
+   "kind": "team",
+   "ws": null,
+   "pr": {
+    "number": 1218,
+    "title": "Fix a typo on the Settings page",
+    "url": "https://github.com/orbit-hq/orbit/pull/1218",
+    "body": "\"automaticaly\" → \"automatically\".\n",
+    "author": "tom-becker",
+    "draft": false,
+    "head": "tom/settings-typo",
+    "base": "main",
+    "head_sha": "b8405a17575b59b75c09670aaba348f5e38d53f0",
+    "additions": 1,
+    "deletions": 1,
+    "files": 1,
+    "review_decision": "APPROVED",
+    "mergeable": "MERGEABLE",
+    "checks": "SUCCESS",
+    "requested": [],
+    "approved_by": [
+     "priya-nair"
+    ],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-90",
+    "labels": [],
+    "reviews": [
+     [
+      "priya-nair",
+      "APPROVED"
+     ]
+    ]
+   }
+  },
+  {
+   "kind": "team",
+   "ws": null,
+   "pr": {
+    "number": 1219,
+    "title": "Let admins rotate the webhook signing secret",
+    "url": "https://github.com/orbit-hq/orbit/pull/1219",
+    "body": "Draft. Both secrets sign deliveries for 24 hours after a rotation.\n",
+    "author": "sam-okafor",
+    "draft": true,
+    "head": "sam/signing-secret-rotation",
+    "base": "main",
+    "head_sha": "b5235bd70c93c9f3e112d375fafb08e3cff5d669",
+    "additions": 9,
+    "deletions": 0,
+    "files": 1,
+    "review_decision": "",
+    "mergeable": "MERGEABLE",
+    "checks": "PENDING",
+    "requested": [],
+    "approved_by": [],
+    "changes_by": [],
+    "waiting_threads": 0,
+    "updated_at": "-150",
+    "labels": [],
+    "reviews": []
+   }
+  }
+ ],
+ "patches": {
+  "1201": "diff --git a/server/src/billing/usage.ts b/server/src/billing/usage.ts\nnew file mode 100644\nindex 0000000..a8241cc\n--- /dev/null\n+++ b/server/src/billing/usage.ts\n@@ -0,0 +1,17 @@\n+import { db } from \"../db\";\n+\n+export type UsageKind = \"api_call\" | \"seat\" | \"storage_mb\";\n+\n+export interface UsageEvent {\n+  workspaceId: string;\n+  apiKeyId?: string;\n+  kind: UsageKind;\n+  quantity?: number;\n+}\n+\n+export async function recordUsage(event: UsageEvent): Promise<void> {\n+  await db.query(\n+    \"insert into usage_events (workspace_id, api_key_id, kind, quantity) values ($1, $2, $3, $4)\",\n+    [event.workspaceId, event.apiKeyId ?? null, event.kind, event.quantity ?? 1],\n+  );\n+}\ndiff --git a/server/src/db/migrations/0042_usage_events.sql b/server/src/db/migrations/0042_usage_events.sql\nnew file mode 100644\nindex 0000000..de256fc\n--- /dev/null\n+++ b/server/src/db/migrations/0042_usage_events.sql\n@@ -0,0 +1,10 @@\n+create table usage_events (\n+  id bigserial primary key,\n+  workspace_id uuid not null references workspaces(id),\n+  api_key_id uuid references api_keys(id),\n+  kind text not null check (kind in ('api_call', 'seat', 'storage_mb')),\n+  quantity integer not null default 1,\n+  occurred_at timestamptz not null default now()\n+);\n+\n+create index usage_events_workspace_time on usage_events (workspace_id, occurred_at);\n",
+  "1202": "diff --git a/server/src/api/middleware/usage.ts b/server/src/api/middleware/usage.ts\nnew file mode 100644\nindex 0000000..daabfa1\n--- /dev/null\n+++ b/server/src/api/middleware/usage.ts\n@@ -0,0 +1,14 @@\n+import type { NextFunction, Request, Response } from \"express\";\n+import { recordUsage } from \"../../billing/usage\";\n+import { logger } from \"../../logger\";\n+\n+// Counts the call once the response is sent, so it never slows the request down.\n+export function countUsage(req: Request, res: Response, next: NextFunction) {\n+  res.on(\"finish\", () => {\n+    if (res.statusCode >= 500) return;\n+    recordUsage({ workspaceId: req.workspaceId, apiKeyId: req.apiKeyId, kind: \"api_call\" }).catch((err) =>\n+      logger.warn({ err }, \"usage event dropped\"),\n+    );\n+  });\n+  next();\n+}\ndiff --git a/server/src/api/router.ts b/server/src/api/router.ts\nindex 57399d1..142e0eb 100644\n--- a/server/src/api/router.ts\n+++ b/server/src/api/router.ts\n@@ -1,10 +1,12 @@\n import { Router } from \"express\";\n import { requireAuth } from \"./middleware/auth\";\n+import { countUsage } from \"./middleware/usage\";\n import { projects } from \"./projects\";\n import { tasks } from \"./tasks\";\n \n export const api = Router();\n \n api.use(requireAuth);\n+api.use(countUsage);\n api.use(\"/projects\", projects);\n api.use(\"/tasks\", tasks);\n",
+  "1203": "diff --git a/server/src/billing/rollup.ts b/server/src/billing/rollup.ts\nnew file mode 100644\nindex 0000000..c9834db\n--- /dev/null\n+++ b/server/src/billing/rollup.ts\n@@ -0,0 +1,15 @@\n+import { db } from \"../db\";\n+\n+// Sums one day of usage events. Running it twice for a day gives the same rows.\n+export async function rollUp(day: string): Promise<number> {\n+  const { rowCount } = await db.query(\n+    `insert into usage_daily (workspace_id, kind, day, quantity)\n+     select workspace_id, kind, $1::date, sum(quantity)\n+     from usage_events\n+     where occurred_at >= $1::date and occurred_at < $1::date + 1\n+     group by workspace_id, kind\n+     on conflict (workspace_id, kind, day) do update set quantity = excluded.quantity`,\n+    [day],\n+  );\n+  return rowCount ?? 0;\n+}\ndiff --git a/server/src/db/migrations/0043_usage_daily.sql b/server/src/db/migrations/0043_usage_daily.sql\nnew file mode 100644\nindex 0000000..74b2175\n--- /dev/null\n+++ b/server/src/db/migrations/0043_usage_daily.sql\n@@ -0,0 +1,7 @@\n+create table usage_daily (\n+  workspace_id uuid not null references workspaces(id),\n+  kind text not null,\n+  day date not null,\n+  quantity bigint not null,\n+  primary key (workspace_id, kind, day)\n+);\ndiff --git a/server/test/rollup.test.ts b/server/test/rollup.test.ts\nnew file mode 100644\nindex 0000000..2fa9671\n--- /dev/null\n+++ b/server/test/rollup.test.ts\n@@ -0,0 +1,17 @@\n+import { describe, expect, it } from \"vitest\";\n+import { rollUp } from \"../src/billing/rollup\";\n+import { insertEvents, rows } from \"./helpers\";\n+\n+describe(\"rollUp\", () => {\n+  it(\"sums a day per workspace and kind\", async () => {\n+    await insertEvents([{ kind: \"api_call\", quantity: 2 }, { kind: \"api_call\", quantity: 3 }]);\n+    await rollUp(\"2026-12-16\");\n+    expect(await rows(\"usage_daily\")).toEqual([expect.objectContaining({ quantity: 5 })]);\n+  });\n+\n+  it(\"gives the same rows when run twice\", async () => {\n+    await rollUp(\"2026-12-16\");\n+    await rollUp(\"2026-12-16\");\n+    expect(await rows(\"usage_daily\")).toHaveLength(1);\n+  });\n+});\n",
+  "1204": "diff --git a/web/src/components/UsageBar.tsx b/web/src/components/UsageBar.tsx\nnew file mode 100644\nindex 0000000..2e2a253\n--- /dev/null\n+++ b/web/src/components/UsageBar.tsx\n@@ -0,0 +1,20 @@\n+interface Props {\n+  label: string;\n+  used: number;\n+  limit: number;\n+}\n+\n+export function UsageBar({ label, used, limit }: Props) {\n+  const share = Math.min(used / limit, 1);\n+  return (\n+    <div className=\"usage-bar\">\n+      <span>{label}</span>\n+      <div className=\"track\">\n+        <div className={share >= 0.8 ? \"fill warn\" : \"fill\"} style={{ width: `${share * 100}%` }} />\n+      </div>\n+      <span>\n+        {used.toLocaleString()} of {limit.toLocaleString()}\n+      </span>\n+    </div>\n+  );\n+}\ndiff --git a/web/src/pages/Billing.tsx b/web/src/pages/Billing.tsx\nindex 841914a..1848c8e 100644\n--- a/web/src/pages/Billing.tsx\n+++ b/web/src/pages/Billing.tsx\n@@ -1,13 +1,17 @@\n import { usePlan } from \"../hooks/usePlan\";\n+import { useUsage } from \"../hooks/useUsage\";\n import { PlanCard } from \"../components/PlanCard\";\n+import { UsageBar } from \"../components/UsageBar\";\n \n export function Billing() {\n   const plan = usePlan();\n+  const usage = useUsage(\"api_call\");\n   if (!plan) return null;\n   return (\n     <section className=\"billing\">\n       <h1>Billing</h1>\n       <PlanCard plan={plan} />\n+      {usage && <UsageBar label=\"API calls this month\" used={usage.total} limit={plan.limits.apiCallsPerMonth} />}\n     </section>\n   );\n }\n",
+  "1186": "diff --git a/server/src/db/migrations/0044_search_documents.sql b/server/src/db/migrations/0044_search_documents.sql\nnew file mode 100644\nindex 0000000..5990bcc\n--- /dev/null\n+++ b/server/src/db/migrations/0044_search_documents.sql\n@@ -0,0 +1,10 @@\n+create table search_documents (\n+  workspace_id uuid not null,\n+  kind text not null,\n+  ref_id uuid not null,\n+  title text not null,\n+  body tsvector not null,\n+  primary key (kind, ref_id)\n+);\n+\n+create index search_documents_body on search_documents using gin (body);\n",
+  "1187": "diff --git a/server/src/search/index.ts b/server/src/search/index.ts\nnew file mode 100644\nindex 0000000..1285ca4\n--- /dev/null\n+++ b/server/src/search/index.ts\n@@ -0,0 +1,10 @@\n+import type { Tx } from \"../db\";\n+\n+export async function indexDocument(tx: Tx, kind: \"project\" | \"task\", id: string, workspaceId: string, title: string, text: string) {\n+  await tx.query(\n+    `insert into search_documents (workspace_id, kind, ref_id, title, body)\n+     values ($1, $2, $3, $4, to_tsvector('simple', $4 || ' ' || $5))\n+     on conflict (kind, ref_id) do update set title = excluded.title, body = excluded.body`,\n+    [workspaceId, kind, id, title, text],\n+  );\n+}\n",
+  "1191": "diff --git a/web/src/components/SearchBox.tsx b/web/src/components/SearchBox.tsx\nnew file mode 100644\nindex 0000000..083bf0f\n--- /dev/null\n+++ b/web/src/components/SearchBox.tsx\n@@ -0,0 +1,17 @@\n+import { useState } from \"react\";\n+import { useSearch } from \"../hooks/useSearch\";\n+\n+export function SearchBox() {\n+  const [query, setQuery] = useState(\"\");\n+  const results = useSearch(query);\n+  return (\n+    <div className=\"search-box\">\n+      <input autoFocus placeholder=\"Search projects and tasks\" value={query} onChange={(e) => setQuery(e.target.value)} />\n+      <ul>\n+        {results.map((r) => (\n+          <li key={r.refId}>{r.title}</li>\n+        ))}\n+      </ul>\n+    </div>\n+  );\n+}\n",
+  "1176": "diff --git a/web/src/onboarding/steps.ts b/web/src/onboarding/steps.ts\nindex 414dd98..f732ceb 100644\n--- a/web/src/onboarding/steps.ts\n+++ b/web/src/onboarding/steps.ts\n@@ -1 +1,7 @@\n-export const STEPS = [\"create-project\", \"invite-team\"] as const;\n+export const STEPS = [\"create-project\", \"invite-team\", \"connect-calendar\", \"create-task\"] as const;\n+\n+export type Step = (typeof STEPS)[number];\n+\n+export function nextStep(done: Set<Step>): Step | null {\n+  return STEPS.find((s) => !done.has(s)) ?? null;\n+}\n",
+  "1177": "diff --git a/web/src/onboarding/Checklist.tsx b/web/src/onboarding/Checklist.tsx\nnew file mode 100644\nindex 0000000..05f2658\n--- /dev/null\n+++ b/web/src/onboarding/Checklist.tsx\n@@ -0,0 +1,21 @@\n+import { STEPS, type Step } from \"./steps\";\n+\n+const LABELS: Record<Step, string> = {\n+  \"create-project\": \"Create a project\",\n+  \"invite-team\": \"Invite your team\",\n+  \"connect-calendar\": \"Connect a calendar\",\n+  \"create-task\": \"Create a task\",\n+};\n+\n+export function Checklist({ done }: { done: Set<Step> }) {\n+  if (STEPS.every((s) => done.has(s))) return null;\n+  return (\n+    <ol className=\"checklist\">\n+      {STEPS.map((s) => (\n+        <li key={s} className={done.has(s) ? \"done\" : \"\"}>\n+          {LABELS[s]}\n+        </li>\n+      ))}\n+    </ol>\n+  );\n+}\n",
+  "1209": "diff --git a/server/src/api/middleware/rateLimit.ts b/server/src/api/middleware/rateLimit.ts\nnew file mode 100644\nindex 0000000..d204574\n--- /dev/null\n+++ b/server/src/api/middleware/rateLimit.ts\n@@ -0,0 +1,19 @@\n+import type { NextFunction, Request, Response } from \"express\";\n+import { redis } from \"../../redis\";\n+import { planFor } from \"../../billing/workspaces\";\n+\n+const PER_MINUTE = { free: 60, team: 600, business: 6_000 } as const;\n+\n+export async function rateLimit(req: Request, res: Response, next: NextFunction) {\n+  const plan = await planFor(req.workspaceId);\n+  const window = Math.floor(Date.now() / 60_000);\n+  const key = `rate:${req.apiKeyId}:${window}`;\n+  const count = await redis.incr(key);\n+  if (count === 1) await redis.expire(key, 60);\n+  if (count > PER_MINUTE[plan]) {\n+    res.setHeader(\"retry-after\", String(60 - (Math.floor(Date.now() / 1000) % 60)));\n+    res.status(429).json({ error: \"rate_limited\" });\n+    return;\n+  }\n+  next();\n+}\ndiff --git a/server/src/api/router.ts b/server/src/api/router.ts\nindex 57399d1..986bd93 100644\n--- a/server/src/api/router.ts\n+++ b/server/src/api/router.ts\n@@ -1,10 +1,12 @@\n import { Router } from \"express\";\n import { requireAuth } from \"./middleware/auth\";\n+import { rateLimit } from \"./middleware/rateLimit\";\n import { projects } from \"./projects\";\n import { tasks } from \"./tasks\";\n \n export const api = Router();\n \n api.use(requireAuth);\n+api.use(rateLimit);\n api.use(\"/projects\", projects);\n api.use(\"/tasks\", tasks);\n",
+  "1215": "diff --git a/server/test/webhooks.test.ts b/server/test/webhooks.test.ts\nindex 5d6e795..e1dc408 100644\n--- a/server/test/webhooks.test.ts\n+++ b/server/test/webhooks.test.ts\n@@ -6,7 +6,7 @@ describe(\"deliver\", () => {\n   it(\"marks a delivery delivered\", async () => {\n     const server = await fakeServer(200);\n     await deliver({ id: \"d1\", url: server.url, event: \"task.created\", payload: {}, attempts: 0 });\n-    await new Promise((r) => setTimeout(r, 50));\n+    await server.waitForRequests(1);\n     expect(server.requests).toHaveLength(1);\n   });\n });\n",
+  "1216": "diff --git a/web/src/components/DueDatePicker.test.tsx b/web/src/components/DueDatePicker.test.tsx\nnew file mode 100644\nindex 0000000..966730c\n--- /dev/null\n+++ b/web/src/components/DueDatePicker.test.tsx\n@@ -0,0 +1,11 @@\n+import { afterEach, beforeEach, expect, it, vi } from \"vitest\";\n+import { render, screen } from \"@testing-library/react\";\n+import { DueDatePicker } from \"./DueDatePicker\";\n+\n+beforeEach(() => vi.useFakeTimers({ now: new Date(\"2026-03-10T23:30:00Z\") }));\n+afterEach(() => vi.useRealTimers());\n+\n+it(\"shows the picked day\", () => {\n+  render(<DueDatePicker value={new Date(\"2026-03-11T00:00:00Z\")} onChange={() => {}} />);\n+  expect(screen.getByDisplayValue(\"2026-03-11\")).toBeTruthy();\n+});\n",
+  "1220": "diff --git a/package.json b/package.json\nindex e62d8a7..e434a8b 100644\n--- a/package.json\n+++ b/package.json\n@@ -4,7 +4,7 @@\n   \"workspaces\": [\"server\", \"web\"],\n   \"devDependencies\": {\n     \"typescript\": \"5.7.2\",\n-    \"vite\": \"6.0.7\",\n+    \"vite\": \"6.1.0\",\n     \"vitest\": \"2.1.8\"\n   }\n }\n",
+  "1198": "diff --git a/server/src/webhooks/deliver.ts b/server/src/webhooks/deliver.ts\nindex a9684c1..e92026a 100644\n--- a/server/src/webhooks/deliver.ts\n+++ b/server/src/webhooks/deliver.ts\n@@ -1,4 +1,6 @@\n import { db } from \"../db\";\n+import { queue } from \"../queue\";\n+import { notifyAdmins } from \"../email/webhookFailed\";\n import { sign } from \"./sign\";\n \n export interface Delivery {\n@@ -9,16 +11,28 @@ export interface Delivery {\n   attempts: number;\n }\n \n+const MAX_ATTEMPTS = 6;\n+\n+export function backoffMinutes(attempt: number): number {\n+  return 2 ** attempt;\n+}\n+\n export async function deliver(delivery: Delivery): Promise<void> {\n   const body = JSON.stringify(delivery.payload);\n   const res = await fetch(delivery.url, {\n     method: \"POST\",\n     headers: { \"content-type\": \"application/json\", \"x-orbit-signature\": sign(body) },\n     body,\n-  });\n-  if (!res.ok) {\n+  }).catch(() => null);\n+  if (res?.ok) {\n+    await db.query(\"update webhook_deliveries set delivered_at = now() where id = $1\", [delivery.id]);\n+    return;\n+  }\n+  const attempts = delivery.attempts + 1;\n+  if (attempts >= MAX_ATTEMPTS) {\n     await db.query(\"update webhook_deliveries set failed_at = now() where id = $1\", [delivery.id]);\n+    await notifyAdmins(delivery);\n     return;\n   }\n-  await db.query(\"update webhook_deliveries set delivered_at = now() where id = $1\", [delivery.id]);\n+  await queue.add(\"webhook\", { ...delivery, attempts }, { delay: backoffMinutes(attempts - 1) * 60_000 });\n }\ndiff --git a/server/test/backoff.test.ts b/server/test/backoff.test.ts\nnew file mode 100644\nindex 0000000..ab4d305\n--- /dev/null\n+++ b/server/test/backoff.test.ts\n@@ -0,0 +1,6 @@\n+import { expect, it } from \"vitest\";\n+import { backoffMinutes } from \"../src/webhooks/deliver\";\n+\n+it(\"doubles the wait each attempt\", () => {\n+  expect([0, 1, 2, 3, 4, 5].map(backoffMinutes)).toEqual([1, 2, 4, 8, 16, 32]);\n+});\n",
+  "1211": "diff --git a/web/src/components/DueDatePicker.tsx b/web/src/components/DueDatePicker.tsx\nindex 7ef59ed..2038e13 100644\n--- a/web/src/components/DueDatePicker.tsx\n+++ b/web/src/components/DueDatePicker.tsx\n@@ -1,4 +1,4 @@\n-import { format } from \"date-fns\";\n+import { format, parse } from \"date-fns\";\n \n interface Props {\n   value: Date | null;\n@@ -10,7 +10,7 @@ export function DueDatePicker({ value, onChange }: Props) {\n     <input\n       type=\"date\"\n       value={value ? format(value, \"yyyy-MM-dd\") : \"\"}\n-      onChange={(e) => onChange(new Date(e.target.value))}\n+      onChange={(e) => onChange(parse(e.target.value, \"yyyy-MM-dd\", new Date()))}\n     />\n   );\n }\n",
+  "1192": "diff --git a/server/src/audit/export.ts b/server/src/audit/export.ts\nnew file mode 100644\nindex 0000000..d027f60\n--- /dev/null\n+++ b/server/src/audit/export.ts\n@@ -0,0 +1,18 @@\n+import { db } from \"../db\";\n+\n+const COLUMNS = [\"occurred_at\", \"actor_email\", \"action\", \"target\"] as const;\n+\n+function cell(value: unknown): string {\n+  const s = String(value ?? \"\");\n+  return /[\",\\n]/.test(s) ? `\"${s.replaceAll('\"', '\"\"')}\"` : s;\n+}\n+\n+export async function auditCsv(workspaceId: string): Promise<string> {\n+  const { rows } = await db.query(\n+    `select ${COLUMNS.join(\", \")} from audit_log\n+     where workspace_id = $1 and occurred_at > now() - interval '90 days'\n+     order by occurred_at desc`,\n+    [workspaceId],\n+  );\n+  return [COLUMNS.join(\",\"), ...rows.map((r) => COLUMNS.map((c) => cell(r[c])).join(\",\"))].join(\"\\n\");\n+}\n",
+  "1205": "diff --git a/server/src/permissions/projects.ts b/server/src/permissions/projects.ts\nindex 873500e..69a01ef 100644\n--- a/server/src/permissions/projects.ts\n+++ b/server/src/permissions/projects.ts\n@@ -1,13 +1,16 @@\n import { db } from \"../db\";\n+import { requestCache } from \"../requestCache\";\n \n export type Role = \"viewer\" | \"editor\" | \"admin\";\n \n export async function roleFor(userId: string, projectId: string): Promise<Role | null> {\n-  const { rows } = await db.query(\n-    \"select role from project_members where user_id = $1 and project_id = $2\",\n-    [userId, projectId],\n-  );\n-  return rows[0]?.role ?? null;\n+  return requestCache().remember(`role:${userId}:${projectId}`, async () => {\n+    const { rows } = await db.query(\n+      \"select role from project_members where user_id = $1 and project_id = $2\",\n+      [userId, projectId],\n+    );\n+    return rows[0]?.role ?? null;\n+  });\n }\n \n export async function canEdit(userId: string, projectId: string): Promise<boolean> {\n",
+  "1213": "diff --git a/server/src/db/migrations/0045_drop_legacy_invites.sql b/server/src/db/migrations/0045_drop_legacy_invites.sql\nnew file mode 100644\nindex 0000000..bbfa25c\n--- /dev/null\n+++ b/server/src/db/migrations/0045_drop_legacy_invites.sql\n@@ -0,0 +1,2 @@\n+-- Nothing reads this table since invites moved to workspace_invites in March.\n+drop table if exists legacy_invites;\n",
+  "1218": "diff --git a/web/src/pages/Settings.tsx b/web/src/pages/Settings.tsx\nindex f40f735..dcdd80a 100644\n--- a/web/src/pages/Settings.tsx\n+++ b/web/src/pages/Settings.tsx\n@@ -2,7 +2,7 @@ export function Settings() {\n   return (\n     <section className=\"settings\">\n       <h1>Settings</h1>\n-      <p>Changes are saved automaticaly.</p>\n+      <p>Changes are saved automatically.</p>\n     </section>\n   );\n }\n",
+  "1219": "diff --git a/server/src/webhooks/sign.ts b/server/src/webhooks/sign.ts\nnew file mode 100644\nindex 0000000..af9d8df\n--- /dev/null\n+++ b/server/src/webhooks/sign.ts\n@@ -0,0 +1,9 @@\n+import { createHmac } from \"node:crypto\";\n+import { secretsFor } from \"./secrets\";\n+\n+// During a rotation both secrets sign, comma-separated, so receivers can switch over.\n+export function sign(body: string, workspaceId: string): string {\n+  return secretsFor(workspaceId)\n+    .map((s) => createHmac(\"sha256\", s).update(body).digest(\"hex\"))\n+    .join(\",\");\n+}\n"
+ },
+ "briefs": {
+  "1198": {
+   "summary": "Failed webhook deliveries now retry six times with doubling waits, then email the workspace admins. Today a failure is final.",
+   "looks": [
+    {
+     "path": "server/src/webhooks/deliver.ts",
+     "line": 26,
+     "note": "A network error now counts as a failure and retries; check that a timeout can't keep the worker busy for minutes."
+    },
+    {
+     "path": "server/src/webhooks/deliver.ts",
+     "line": 34,
+     "note": "Admins get one email per failed delivery, so a dead endpoint could send hundreds of emails."
+    }
+   ],
+   "head_sha": "f7f4a617e10b5f858bf39dabc8bcb02b2fb11a66",
+   "call": "skim",
+   "why": "Low risk: it changes how failures retry, not what gets sent."
+  },
+  "1211": {
+   "summary": "The due date picker now parses the picked day in the user's time zone. Before, users west of UTC saw the day before.",
+   "looks": [],
+   "head_sha": "47fc3aa802b696479f9352f0145228f63088b3d1",
+   "call": "approve",
+   "why": "A one-line fix with no hard rule matched."
+  },
+  "1192": {
+   "summary": "Admins can download 90 days of the audit log as CSV. It quotes cells with commas, quotes or newlines.",
+   "looks": [
+    {
+     "path": "server/src/audit/export.ts",
+     "line": 3,
+     "note": "The export includes actor emails; check who can reach this route."
+    },
+    {
+     "path": "server/src/audit/export.ts",
+     "line": 17,
+     "note": "The whole file is built in memory; a large workspace could have millions of rows."
+    }
+   ],
+   "head_sha": "616013343031320a3c9a5d4e7590f1a2941b37b6",
+   "call": "read",
+   "why": "It exports personal data (actor emails) from the audit log."
+  },
+  "1205": {
+   "summary": "Project roles are cached for the length of one request, so a task list asks the database once instead of up to 40 times.",
+   "looks": [
+    {
+     "path": "server/src/permissions/projects.ts",
+     "line": 7,
+     "note": "If a request changes a role and then checks it, it reads the old role from the cache."
+    }
+   ],
+   "head_sha": "d98282ed7d27bab0fd6540e53a05864a9659bb41",
+   "call": "skim",
+   "why": "Low risk: the same query, run once per request."
+  },
+  "1213": {
+   "summary": "Drops the legacy_invites table, which nothing has read since March.",
+   "looks": [
+    {
+     "path": "server/src/db/migrations/0045_drop_legacy_invites.sql",
+     "line": 2,
+     "note": "Dropping a table can't be undone; check that no report or backup job still reads it."
+    }
+   ],
+   "head_sha": "c6f3649aae3c893ab27218fd23b658e1d386d125",
+   "call": "read",
+   "why": "Hard rule: it changes the database schema (drop table)."
+  },
+  "1218": {
+   "summary": "Fixes the spelling of \"automatically\" on the Settings page.",
+   "looks": [],
+   "head_sha": "b8405a17575b59b75c09670aaba348f5e38d53f0",
+   "call": "approve",
+   "why": "Copy only: one word on one page."
+  },
+  "1201": {
+   "summary": "Adds the usage_events table that billable events will land in, with an index by workspace and time. Nothing writes to it yet.",
+   "looks": [
+    {
+     "path": "server/src/db/migrations/0042_usage_events.sql",
+     "line": 2,
+     "note": "At one row per API call this table grows fast; consider a partition by month."
+    }
+   ],
+   "head_sha": "35e4b8b47e283905d245bda77d57cb8bc94b225d",
+   "call": "read",
+   "why": "Hard rule: it adds a database migration."
+  },
+  "1202": {
+   "summary": "Every authenticated API call now records one api_call usage event once the response is sent. A failed insert is logged and dropped.",
+   "looks": [
+    {
+     "path": "server/src/api/middleware/usage.ts",
+     "line": 8,
+     "note": "4xx responses still count as billable calls; confirm that's what billing wants."
+    },
+    {
+     "path": "server/src/api/middleware/usage.ts",
+     "line": 10,
+     "note": "A dropped event is never retried, so an outage undercounts usage."
+    }
+   ],
+   "head_sha": "334de6537b159dc851a0c2dbd7a897ce0a38a068",
+   "call": "skim",
+   "why": "It writes a row per API call, after the response."
+  },
+  "1203": {
+   "summary": "A nightly job sums each day's usage events into usage_daily. Running it twice gives the same rows.",
+   "looks": [
+    {
+     "path": "server/src/billing/rollup.ts",
+     "line": 9,
+     "note": "The day boundary is the database's time zone, not the workspace's."
+    }
+   ],
+   "head_sha": "7d2ba076a3910e7a76a3305add0b4ee0c646e3e7",
+   "call": "read",
+   "why": "Hard rule: it adds a database migration."
+  },
+  "1204": {
+   "summary": "The Billing page shows API calls this month against the plan limit. The bar turns amber at 80%.",
+   "looks": [
+    {
+     "path": "web/src/components/UsageBar.tsx",
+     "line": 8,
+     "note": "A plan with a limit of 0 divides by zero and shows NaN."
+    }
+   ],
+   "head_sha": "bfc6969b7c0d8362a4e9b97c5b46b753932e315f",
+   "call": "skim",
+   "why": "UI only, behind no flag."
+  },
+  "1176": {
+   "summary": "Adds two onboarding steps and a nextStep helper that finds the first step not done yet. It conflicts with main, where steps.ts changed since.",
+   "looks": [
+    {
+     "path": "web/src/onboarding/steps.ts",
+     "line": 6,
+     "note": "Steps are checked in list order, so a user who connects a calendar first still sees Create a project next."
+    }
+   ],
+   "head_sha": "6f9f9485c2a48956d5563a0576138d80f610a0ac",
+   "call": "skim",
+   "why": "Small and typed; it only adds steps and a helper."
+  },
+  "1177": {
+   "summary": "Shows the onboarding checklist on the home page until every step is done.",
+   "looks": [],
+   "head_sha": "d0a52ba8ede4f200e05dc4b8d2d335358db9af3e",
+   "call": "approve",
+   "why": "UI only, and it renders nothing once onboarding is done."
+  },
+  "1215": {
+   "summary": "The webhook test now waits for the request instead of sleeping 50 ms. It needs a waitForRequests helper that main doesn't have yet, which is why CI fails.",
+   "looks": [
+    {
+     "path": "server/test/webhooks.test.ts",
+     "line": 9,
+     "note": "fakeServer has no waitForRequests on main; this line is the CI failure."
+    }
+   ],
+   "head_sha": "b6fb96f0facbdd12ac3ca22f5931354726a261d1",
+   "call": "approve",
+   "why": "Test only, no hard rule matched."
+  },
+  "1216": {
+   "summary": "Freezes the clock in the due date tests at 23:30 UTC, the time they used to fail.",
+   "looks": [],
+   "head_sha": "a7a7015550556563cc3683a920a328419d1d84fd",
+   "call": "approve",
+   "why": "Test only, no hard rule matched."
+  },
+  "1220": {
+   "summary": "Bumps vite from 6.0.7 to 6.1.0.",
+   "looks": [],
+   "head_sha": "fa366579c77b13d249f5bef536d6cef0b615d54e",
+   "call": "approve",
+   "why": "A minor version bump of a build tool."
+  },
+  "1209": {
+   "summary": "Each API key gets a per-minute budget by plan, and calls over it get 429 with retry-after.",
+   "looks": [
+    {
+     "path": "server/src/api/middleware/rateLimit.ts",
+     "line": 8,
+     "note": "This adds a plan lookup to every API call; it could come from the key."
+    },
+    {
+     "path": "server/src/api/middleware/rateLimit.ts",
+     "line": 12,
+     "note": "If the process dies between incr and expire, the key never expires."
+    }
+   ],
+   "head_sha": "d3792343ce2593050dae2a7f284754700248d76f",
+   "call": "read",
+   "why": "It can block customers' API calls."
+  }
+ },
+ "comments": {
+  "1209": [
+   {
+    "id": 9001,
+    "author": "diego-ruiz",
+    "body": "This is one more database round trip on every call. Could the key carry the plan?",
+    "path": "server/src/api/middleware/rateLimit.ts",
+    "line": 8,
+    "original_line": 8,
+    "reply_to": 0,
+    "created_at": "-300",
+    "state": ""
+   },
+   {
+    "id": 9002,
+    "author": "diego-ruiz",
+    "body": "Use `SET key 1 EX 60 NX` and then `INCR`, or a Lua script, so the expiry can't get lost.",
+    "path": "server/src/api/middleware/rateLimit.ts",
+    "line": 12,
+    "original_line": 12,
+    "reply_to": 0,
+    "created_at": "-290",
+    "state": ""
+   }
+  ],
+  "1198": [
+   {
+    "id": 9010,
+    "author": "lena-park",
+    "body": "Can we send one digest per endpoint per day instead? A dead endpoint would email the admins a lot.",
+    "path": "server/src/webhooks/deliver.ts",
+    "line": 34,
+    "original_line": 34,
+    "reply_to": 0,
+    "created_at": "-200",
+    "state": ""
+   },
+   {
+    "id": 9011,
+    "author": "sam-okafor",
+    "body": "Good call. I'll batch them in a follow-up and keep this PR to the retries.",
+    "path": "server/src/webhooks/deliver.ts",
+    "line": 34,
+    "original_line": 34,
+    "reply_to": 9010,
+    "created_at": "-180",
+    "state": ""
+   }
+  ]
+ },
+ "conversation": {
+  "1198": [
+   {
+    "id": 9020,
+    "author": "lena-park",
+    "body": "Looks good apart from the email volume, see my comment.",
+    "path": "",
+    "line": 0,
+    "original_line": 0,
+    "reply_to": 0,
+    "created_at": "-199",
+    "state": "COMMENTED"
+   }
+  ],
+  "1209": [
+   {
+    "id": 9021,
+    "author": "diego-ruiz",
+    "body": "Two changes before this ships, both in the middleware.",
+    "path": "",
+    "line": 0,
+    "original_line": 0,
+    "reply_to": 0,
+    "created_at": "-280",
+    "state": "CHANGES_REQUESTED"
+   }
+  ],
+  "1201": [
+   {
+    "id": 9022,
+    "author": "sam-okafor",
+    "body": "Schema looks right. Approving the bottom of the stack.",
+    "path": "",
+    "line": 0,
+    "original_line": 0,
+    "reply_to": 0,
+    "created_at": "-1000",
+    "state": "APPROVED"
+   }
+  ]
+ },
+ "checks": {
+  "1201": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1201",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1201",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1201",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1201",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1201",
+    "summary": ""
+   }
+  ],
+  "1202": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1202",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1202",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1202",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1202",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1202",
+    "summary": ""
+   }
+  ],
+  "1203": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1203",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1203",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1203",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1203",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1203",
+    "summary": ""
+   }
+  ],
+  "1204": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1204",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1204",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1204",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1204",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1204",
+    "summary": ""
+   }
+  ],
+  "1186": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1186",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1186",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1186",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1186",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1186",
+    "summary": ""
+   }
+  ],
+  "1187": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1187",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1187",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1187",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1187",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1187",
+    "summary": ""
+   }
+  ],
+  "1191": [
+   {
+    "name": "build",
+    "state": "pending",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1191",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pending",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1191",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pending",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1191",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pending",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1191",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pending",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1191",
+    "summary": ""
+   }
+  ],
+  "1176": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1176",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1176",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1176",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1176",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1176",
+    "summary": ""
+   }
+  ],
+  "1177": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1177",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1177",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1177",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1177",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1177",
+    "summary": ""
+   }
+  ],
+  "1209": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1209",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1209",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1209",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1209",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1209",
+    "summary": ""
+   }
+  ],
+  "1215": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1215",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "fail",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1215",
+    "summary": "1 test failed: webhooks.test.ts › deliver › marks a delivery delivered"
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1215",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1215",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1215",
+    "summary": ""
+   }
+  ],
+  "1216": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1216",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1216",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1216",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1216",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1216",
+    "summary": ""
+   }
+  ],
+  "1220": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1220",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1220",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1220",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1220",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1220",
+    "summary": ""
+   }
+  ],
+  "1198": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1198",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1198",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1198",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1198",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1198",
+    "summary": ""
+   }
+  ],
+  "1211": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1211",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1211",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1211",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1211",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1211",
+    "summary": ""
+   }
+  ],
+  "1192": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1192",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1192",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1192",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1192",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1192",
+    "summary": ""
+   }
+  ],
+  "1205": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1205",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1205",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1205",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1205",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1205",
+    "summary": ""
+   }
+  ],
+  "1213": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1213",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1213",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1213",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1213",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1213",
+    "summary": ""
+   }
+  ],
+  "1218": [
+   {
+    "name": "build",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1218",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1218",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1218",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1218",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pass",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1218",
+    "summary": ""
+   }
+  ],
+  "1219": [
+   {
+    "name": "build",
+    "state": "pending",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1219",
+    "summary": ""
+   },
+   {
+    "name": "test (server)",
+    "state": "pending",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1219",
+    "summary": ""
+   },
+   {
+    "name": "test (web)",
+    "state": "pending",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1219",
+    "summary": ""
+   },
+   {
+    "name": "lint",
+    "state": "pending",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1219",
+    "summary": ""
+   },
+   {
+    "name": "typecheck",
+    "state": "pending",
+    "url": "https://github.com/orbit-hq/orbit/actions/runs/1219",
+    "summary": ""
+   }
+  ]
+ },
+ "catch_ups": {
+  "T-demo-billing": {
+   "id": "T-demo-billing",
+   "title": "Usage-based billing",
+   "url": "https://ampcode.com/threads/T-demo-billing",
+   "state": "idle",
+   "status": "Stack is green and waiting on review",
+   "waiting": true,
+   "updated": "-15",
+   "you": {
+    "text": "Open the billing stack as four PRs, bottom first.",
+    "at": "-1600"
+   },
+   "since": [
+    {
+     "text": "All four PRs are open and green. #1201 is approved. Should I ask for reviews on the other three in #team-platform?",
+     "at": "-880"
+    }
+   ]
+  },
+  "T-demo-search": {
+   "id": "T-demo-search",
+   "title": "Search v2",
+   "url": "https://ampcode.com/threads/T-demo-search",
+   "state": "idle",
+   "status": null,
+   "waiting": false,
+   "updated": "-15",
+   "you": null,
+   "since": []
+  },
+  "T-demo-onboarding": {
+   "id": "T-demo-onboarding",
+   "title": "Onboarding checklist",
+   "url": "https://ampcode.com/threads/T-demo-onboarding",
+   "state": "idle",
+   "status": null,
+   "waiting": false,
+   "updated": "-15",
+   "you": null,
+   "since": []
+  },
+  "T-demo-ratelimit": {
+   "id": "T-demo-ratelimit",
+   "title": "API key rate limits",
+   "url": "https://ampcode.com/threads/T-demo-ratelimit",
+   "state": "running_tools",
+   "status": "Answering Diego's review on #1209",
+   "waiting": false,
+   "updated": "-15",
+   "you": {
+    "text": "Address Diego's two comments on #1209.",
+    "at": "-60"
+   },
+   "since": [
+    {
+     "text": "Working on it. I'm moving the plan onto the API key row, so the middleware needs no extra query.",
+     "at": "-20"
+    }
+   ]
+  },
+  "T-demo-flaky": {
+   "id": "T-demo-flaky",
+   "title": "Flaky tests",
+   "url": "https://ampcode.com/threads/T-demo-flaky",
+   "state": "idle",
+   "status": "Waiting on CI for #1215",
+   "waiting": false,
+   "updated": "-15",
+   "you": {
+    "text": "Fix the flaky webhook test and the due date tests, one PR each.",
+    "at": "-300"
+   },
+   "since": [
+    {
+     "text": "Both PRs are open. #1216 freezes the clock and is approved. #1215 replaces the 50 ms sleep with `waitForRequests`, but `fakeServer` doesn't have that helper on main yet, so its test job fails. I'll add the helper next.",
+     "at": "-230"
+    }
+   ]
+  }
+ }
+}

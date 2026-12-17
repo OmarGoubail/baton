@@ -1,0 +1,12 @@
+[package]
+name = "baton-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "baton"
+path = "src/main.rs"
+
+[dependencies]
+baton-core.workspace = true
+serde_json.workspace = true
