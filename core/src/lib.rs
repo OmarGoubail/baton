@@ -6,6 +6,7 @@ pub mod act;
 pub mod ask;
 mod amp;
 mod ball;
+pub use ball::reviewed;
 mod brief;
 pub mod db;
 pub mod demo;
@@ -92,6 +93,28 @@ pub struct Pr {
 }
 
 impl Pr {
+    /// `login`'s latest verdict on this PR: APPROVED or CHANGES_REQUESTED, if they gave one.
+    pub fn verdict_of(&self, login: &str) -> Option<&str> {
+        self.reviews.iter().find(|(who, _)| who.eq_ignore_ascii_case(login)).map(|(_, st)| st.as_str()).filter(|st| matches!(*st, "APPROVED" | "CHANGES_REQUESTED"))
+    }
+
+    /// Records `login`'s new verdict, as GitHub does: it replaces their last one and moves the
+    /// approved and changes lists and the decision with it.
+    pub fn set_verdict(&mut self, login: &str, state: &str) {
+        match self.reviews.iter_mut().find(|(who, _)| who.eq_ignore_ascii_case(login)) {
+            Some(r) => r.1 = state.to_string(),
+            None => self.reviews.push((login.to_string(), state.to_string())),
+        }
+        self.approved_by.retain(|w| !w.eq_ignore_ascii_case(login));
+        self.changes_by.retain(|w| !w.eq_ignore_ascii_case(login));
+        match state {
+            "APPROVED" => self.approved_by.push(login.to_string()),
+            "CHANGES_REQUESTED" => self.changes_by.push(login.to_string()),
+            _ => {}
+        }
+        self.review_decision = if !self.changes_by.is_empty() { "CHANGES_REQUESTED" } else if !self.approved_by.is_empty() { "APPROVED" } else { "REVIEW_REQUIRED" }.into();
+    }
+
     pub fn is_open(&self) -> bool {
         self.state.is_empty() || self.state == "OPEN"
     }

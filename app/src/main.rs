@@ -115,7 +115,7 @@ pub struct Detail {
 enum Msg {
     Synced(Result<Snapshot, String>),
     Brief(u32, Result<Brief, String>),
-    Sent(u32, Result<String, String>),
+    Sent(u32, DraftKind, Result<String, String>),
     Detail(u32, Vec<baton_core::Check>, Vec<baton_core::Comment>, Vec<baton_core::Comment>),
     Image(String, Vec<u8>),
     /// A video from a PR body, downloaded to Baton's cache, or None when it couldn't be.
@@ -222,6 +222,8 @@ pub struct State {
     pub open_select: Option<String>,
     /// The diff is scrolled to its very top, so a wheel up goes back to the description.
     pub diff_top: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Set while the PR view builds the diff; see `pr::view`.
+    pub sticky_probe: std::rc::Rc<std::cell::Cell<Option<bool>>>,
     /// How far the description and conversation have scrolled up over the diff, and their
     /// height as last laid out: the wheel moves them first, then the diff.
     pub intro_scroll: f32,
@@ -1000,8 +1002,9 @@ impl State {
         self.sent.remove(&d.pr);
         self.sending.insert(d.pr, doing);
         let pr = d.pr;
+        let kind = d.kind;
         self.spawn(move || {
-            Msg::Sent(pr, match d.kind {
+            Msg::Sent(pr, kind, match d.kind {
                 DraftKind::Action => baton_core::act::send(&item, &text),
                 DraftKind::Approve => baton_core::act::review(&item, Verdict::Approve, &text),
                 DraftKind::RequestChanges => baton_core::act::review(&item, Verdict::RequestChanges, &text),
@@ -1099,6 +1102,7 @@ fn init() -> State {
         text_size: setting("text_size", "1").parse().unwrap_or(1.0),
         open_select: None,
         diff_top: Default::default(),
+        sticky_probe: Default::default(),
         intro_scroll: 0.0,
         intro_h: Default::default(),
         conv_at: Default::default(),
@@ -1268,8 +1272,19 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                     s.catch_ups.insert(id, c);
                 }
             }
-            Msg::Sent(pr, r) => {
+            Msg::Sent(pr, kind, r) => {
                 s.sending.remove(&pr);
+                // GitHub took the review: show your verdict now, then read the PR back to confirm.
+                let took = r.as_deref().is_ok_and(|m| m != baton_core::demo::NOT_SENT);
+                if took && matches!(kind, DraftKind::Approve | DraftKind::RequestChanges) {
+                    let state = if kind == DraftKind::Approve { "APPROVED" } else { "CHANGES_REQUESTED" };
+                    let me = s.snap.viewer.clone();
+                    if let Some(i) = s.snap.items.iter_mut().find(|i| i.pr.number == pr) {
+                        baton_core::reviewed(i, &me, state);
+                        let p = i.pr.clone();
+                        s.spawn(move || Msg::Refreshed(baton_core::refresh(&p)));
+                    }
+                }
                 // The thread took your message: show it as your last one and its new state.
                 s.catch_up();
                 s.notice = r.clone().unwrap_or_else(|e| format!("Not sent: {e}"));
@@ -1769,6 +1784,15 @@ fn main() {
                     }
                 }
                 proto_detail(s, 1198);
+            }),
+            // After GitHub took your approval (`Msg::Sent`): the bar shows it in place of Approve.
+            ("pr-approved", |s| {
+                s.open_pr(1198);
+                s.show_desc = false;
+                let me = s.snap.viewer.clone();
+                if let Some(i) = s.snap.items.iter_mut().find(|i| i.pr.number == 1198) {
+                    baton_core::reviewed(i, &me, "APPROVED");
+                }
             }),
             ("pr-merge", |s| {
                 s.open_pr(1216);

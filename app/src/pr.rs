@@ -356,7 +356,11 @@ fn intro(s: &State, i: &Item, hidden: f32, k: &Kit) -> El {
     let hint = row().gap(6.0).center_y()
         .child(crate::home::key_hint("J", k))
         .child(small("or scroll to read the diff, K on the first hunk comes back", k, c.text_faint));
-    let content = row().key("pr-intro").w_full().mt(-hidden).justify_center().child(
+    // The height comes from layout itself, not a read in the view, which can lag a frame and
+    // leave the wheel handler thinking there is nothing to scroll away.
+    let content = row().key("pr-intro").w_full().mt(-hidden).justify_center()
+        .on_layout(|s: &mut State, r: [f32; 4]| s.intro_h.set(r[3]))
+        .child(
         col().w_full().max_w(860.0).padding(28.0).pb(24.0).gap(16.0)
             .child(row().w_full().gap(12.0)
                 .child(col().grow(1.0).shrink().min_w(0.0).gap(6.0)
@@ -371,7 +375,7 @@ fn intro(s: &State, i: &Item, hidden: f32, k: &Kit) -> El {
             .child(composer)
             .child(hint),
     );
-    let mut band = col().w_full().min_h(0.0).shrink().fill(c.bg_base).border_sides([0.0, 0.0, 1.0, 0.0], c.border_strong).scroll(ScrollSpec::default()).child(content);
+    let mut band = col().w_full().min_h(0.0).shrink().fill(c.bg_base).border_sides([0.0, 0.0, 1.0, 0.0], c.border_strong).clip_y().child(content);
     if hidden > 0.0 {
         band = band.h((s.intro_h.get() - hidden).max(0.0));
     }
@@ -433,9 +437,20 @@ fn review_bar(s: &State, i: &Item, k: &Kit) -> El {
     let mut bar = row().gap(8.0).padding(6.0).pl(12.0).center_y().radius(k.radius.lg).fill(c.bg_deep).border(1.0, c.border_strong).child(comment).child(el().w(4.0));
     bar = bar.child(Button::new("Review").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).shortcut("R").on_press(|s: &mut State| s.set_verdict(DraftKind::Review)).build(k));
     if !mine {
-        bar = bar
-            .child(Button::new("Request changes").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).shortcut("N").on_press(|s: &mut State| s.set_verdict(DraftKind::RequestChanges)).build(k))
-            .child(Button::new("Approve").variant(ButtonVariant::Contrast).control_size(ControlSize::Small).shortcut("A").on_press(|s: &mut State| s.set_verdict(DraftKind::Approve)).build(k));
+        // Your standing verdict shows in place of its button; the other one still changes it.
+        let done = |label: &str, color: Color| {
+            row().h(26.0).px(10.0).gap(6.0).center_y().radius(k.radius.md).fill(color.alpha(0.14)).border(1.0, color.alpha(0.4))
+                .child(dot(color)).child(text(label.to_string()).font(k.ty.small_medium).color(color))
+        };
+        let verdict = i.pr.verdict_of(&s.snap.viewer);
+        bar = bar.child(match verdict {
+            Some("CHANGES_REQUESTED") => done("Changes requested", c.danger.icon),
+            _ => Button::new("Request changes").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).shortcut("N").on_press(|s: &mut State| s.set_verdict(DraftKind::RequestChanges)).build(k),
+        });
+        bar = bar.child(match verdict {
+            Some("APPROVED") => done("Approved", c.success.icon),
+            _ => Button::new("Approve").variant(ButtonVariant::Contrast).control_size(ControlSize::Small).shortcut("A").on_press(|s: &mut State| s.set_verdict(DraftKind::Approve)).build(k),
+        });
     }
     // Green and approved merges now; anything else asks GitHub to merge once it is.
     let ready = i.pr.review_decision == "APPROVED" && i.pr.checks == "SUCCESS" && i.pr.mergeable != "CONFLICTING";
@@ -837,19 +852,26 @@ pub fn view(s: &State, k: &Kit, inset: f32) -> El {
                 s.files.select(&p);
             }
         })
-        .comment_filter(|_, at| at.side == Side::New);
+        .comment_filter(|_, at| at.side == Side::New)
+        // While the view builds, only the sticky header asks for its actions (list rows build
+        // later), so a call inside that window means a file header is stuck to the top.
+        .header_actions(|s: &State, _| {
+            if s.sticky_probe.get().is_some() {
+                s.sticky_probe.set(Some(true));
+            }
+            el()
+        });
+    // The diff is at its top when the first file shows and no header is stuck. This reads the
+    // diff's own state each build, so the wheel handler below never sees a stale layout.
+    s.sticky_probe.set(Some(false));
     let diff = retune(diff, k).build(s, k);
+    let stuck = s.sticky_probe.take() == Some(true);
+    s.diff_top.set(!stuck && s.diff.visible_file() == 0);
     let back_up = if !s.show_desc && s.diff.visible_file() == 0 {
         row().w_full().center().pt(8.0).child(Button::new("↑ Description").variant(ButtonVariant::Neutral).control_size(ControlSize::Mini).shortcut("I").on_press(|s: &mut State| s.show_intro()).build(k)).pin(Some(0.0), Some(44.0), Some(0.0), None)
     } else {
         el()
     };
-    // The diff draws its sticky file header once its first row scrolls out of view, so with
-    // the first file showing and no sticky header, the diff is at its very top.
-    s.diff_top.set(s.diff.visible_file() == 0 && rune::memo::layout("diff/sticky").is_none());
-    if let Some(r) = rune::memo::layout("pr-intro") {
-        s.intro_h.set(r[3]);
-    }
     let band = if s.show_desc { intro(s, i, s.intro_scroll.min(s.intro_h.get()), k) } else { el() };
     // One scroll: down moves the band off first, then the diff; up at the diff's top brings it back.
     let body = col().w_full().grow(1.0).min_h(0.0)

@@ -79,6 +79,22 @@ fn mine_item(p: &Pr, stack: Option<Stack>, link: Link, below: Option<&Pr>) -> It
     Item { pr: p.clone(), kind: Kind::Mine, ball, why, action, stack, thread: link.thread, workstream: link.workstream, linked_by: link.by }
 }
 
+/// `login` just reviewed someone else's PR with `state` (APPROVED or CHANGES_REQUESTED). Moves
+/// the item where the next sync will put it: your verdict counts, you're no longer asked, and the
+/// ball and reason follow.
+pub fn reviewed(item: &mut Item, login: &str, state: &str) {
+    item.pr.set_verdict(login, state);
+    item.pr.requested.retain(|r| !r.eq_ignore_ascii_case(login));
+    if item.kind == Kind::Mine {
+        return;
+    }
+    if item.kind == Kind::ReviewRequest {
+        item.kind = Kind::Team;
+    }
+    let fresh = other_item(&item.pr, item.kind);
+    (item.ball, item.why, item.action) = (fresh.ball, fresh.why, fresh.action);
+}
+
 pub(crate) fn other_item(p: &Pr, kind: Kind) -> Item {
     let (ball, why, action) = match kind {
         Kind::ReviewRequest => (Ball::You, format!("{} asked for your review", p.author), Some(Action::StartReview)),
@@ -210,5 +226,22 @@ mod tests {
         cx[2].linked_by = Some(crate::threads::LABEL.into());
         one_workstream_per_stack(&mut cx);
         assert_eq!(ws(&cx), ["CX"; 3]);
+    }
+
+    #[test]
+    fn your_verdict_replaces_your_last_one() {
+        // Someone else's approval stands; yours flips from changes to approved and you're no
+        // longer asked, so the PR leaves "asked for your review".
+        let pr = Pr { number: 7, author: "sam".into(), requested: vec!["Maya".into()], reviews: vec![("lena".into(), "APPROVED".into()), ("maya".into(), "CHANGES_REQUESTED".into())], changes_by: vec!["maya".into()], approved_by: vec!["lena".into()], review_decision: "CHANGES_REQUESTED".into(), ..Default::default() };
+        let mut i = other_item(&pr, Kind::ReviewRequest);
+        reviewed(&mut i, "maya", "APPROVED");
+        assert_eq!(i.pr.verdict_of("MAYA"), Some("APPROVED"));
+        assert_eq!((i.pr.approved_by.len(), i.pr.changes_by.len(), i.pr.review_decision.as_str()), (2, 0, "APPROVED"));
+        assert!(i.pr.requested.is_empty());
+        assert_eq!((i.kind, i.ball, i.why.as_str(), i.action), (Kind::Team, Ball::Ready, "Approved", None));
+
+        // Requesting changes after approving takes the approval back.
+        reviewed(&mut i, "maya", "CHANGES_REQUESTED");
+        assert_eq!((i.pr.approved_by.clone(), i.pr.review_decision.as_str()), (vec!["lena".to_string()], "CHANGES_REQUESTED"));
     }
 }
