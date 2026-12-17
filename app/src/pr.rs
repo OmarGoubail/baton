@@ -402,62 +402,71 @@ fn retune(d: DiffView<State>, k: &Kit) -> DiffView<State> {
 
 /// Floats over the bottom of the diff: review and comment where you read, not in the side panel.
 fn review_bar(s: &State, i: &Item, k: &Kit) -> El {
+    use crate::states::{Bar, Merge};
+    use baton_core::act::Verdict;
     let c = &k.c;
     let num = i.pr.number;
-    let review = s.draft.as_ref().filter(|d| d.pr == num && matches!(d.kind, DraftKind::Review | DraftKind::Approve | DraftKind::RequestChanges));
-    let mine = i.kind == Kind::Mine;
     let card = col().w(560.0).gap(10.0).padding(12.0).radius(k.radius.lg).fill(c.bg_deep).border(1.0, c.border_strong);
-    // A merged or closed PR has nothing left to review or merge.
-    if let Some(end) = i.pr.ended() {
-        let line = if end == "Merged" { format!("Merged into {}", i.pr.base) } else { "Closed without merging".to_string() };
-        return row().gap(8.0).padding(8.0).px(14.0).center_y().radius(k.radius.lg).fill(c.bg_deep).border(1.0, c.border_strong)
-            .child(dot(c.text_muted)).child(text(line).font(k.ty.ui_medium).color(c.text_strong));
-    }
-    if let Some(d) = review {
-        let pick = match d.kind { DraftKind::Approve => 1, DraftKind::RequestChanges => 2, _ => 0 };
-        let labels: &[&str] = if mine { &["Comment"] } else { &["Comment", "Approve", "Request changes"] };
-        let seg = SegmentedControl::new(labels, Some(pick.min(labels.len() - 1)))
-            .fit()
-            .on_pick(|s: &mut State, n, _: &mut Tx| s.set_verdict(match n { 1 => DraftKind::Approve, 2 => DraftKind::RequestChanges, _ => DraftKind::Review }))
-            .build(k);
-        return card
-            .child(row().w_full().gap(8.0).center_y().child(seg).child(el().grow(1.0)).child(small("Esc to close", k, c.text_faint)))
-            .child(TextArea::new(&d.edit).width(None).rows(3).on_edit(|s: &mut State| &mut s.draft.as_mut().unwrap().edit).build(k))
-            .child(row().w_full().gap(8.0).child(el().grow(1.0))
-                .child(Button::new("Submit review").variant(ButtonVariant::Contrast).control_size(ControlSize::Small).shortcut("⌘↵").on_press(|s: &mut State| s.send_draft()).build(k)));
-    }
-    // Merging and closing draft here too, over the diff, and go out only on ⌘↵.
-    if s.draft.as_ref().is_some_and(|d| d.pr == num && matches!(d.kind, DraftKind::Squash | DraftKind::Rebase | DraftKind::AutoSquash | DraftKind::Close)) {
-        return col().w(560.0).child(crate::home::draft_box(s, k));
-    }
+    let line = |lead: El, label: String| row().gap(8.0).padding(8.0).px(14.0).center_y().radius(k.radius.lg).fill(c.bg_deep).border(1.0, c.border_strong)
+        .child(lead).child(text(label).font(k.ty.ui_medium).color(c.text_strong));
+    let (verdicts, standing, merge, close) = match crate::states::bar(i, &s.snap.viewer, s.draft.as_ref(), s.sends.doing(num)) {
+        // A merged or closed PR has nothing left to review or merge.
+        Bar::Ended(end) => {
+            let label = if end == "Merged" { format!("Merged into {}", i.pr.base) } else { "Closed without merging".to_string() };
+            return line(dot(c.text_muted), label);
+        }
+        // One send at a time: no button starts another until this one lands.
+        Bar::Sending(doing) => return line(Spinner::new().size(12.0).build(k), doing),
+        Bar::Review { choices, pick } => {
+            let Some(d) = s.draft.as_ref() else { return el() };
+            let label = |kind: &DraftKind| match kind { DraftKind::Approve => "Approve", DraftKind::RequestChanges => "Request changes", _ => "Comment" };
+            let labels: Vec<&str> = choices.iter().map(label).collect();
+            let seg = SegmentedControl::new(&labels, Some(pick))
+                .fit()
+                .on_pick(move |s: &mut State, n, _: &mut Tx| s.set_verdict(choices.get(n).copied().unwrap_or(DraftKind::Review)))
+                .build(k);
+            return card
+                .child(row().w_full().gap(8.0).center_y().child(seg).child(el().grow(1.0)).child(small("Esc to close", k, c.text_faint)))
+                .child(TextArea::new(&d.edit).width(None).rows(3).on_edit(|s: &mut State| &mut s.draft.as_mut().unwrap().edit).build(k))
+                .child(row().w_full().gap(8.0).child(el().grow(1.0))
+                    .child(Button::new("Submit review").variant(ButtonVariant::Contrast).control_size(ControlSize::Small).shortcut("⌘↵").on_press(|s: &mut State| s.send_draft()).build(k)));
+        }
+        // Merging and closing draft here too, over the diff, and go out only on ⌘↵.
+        Bar::Drafting => return col().w(560.0).child(crate::home::draft_box(s, k)),
+        Bar::Buttons { verdicts, standing, merge, close } => (verdicts, standing, merge, close),
+    };
     let comment = match s.line_sel {
         Some(_) => Button::new("Comment on lines").variant(ButtonVariant::Neutral).control_size(ControlSize::Small).shortcut("C").on_press(|s: &mut State| if let Some(r) = s.line_sel { s.start_comment(r) }).build(k),
         None => small("Click line numbers to pick lines", k, c.text_faint),
     };
     let mut bar = row().gap(8.0).padding(6.0).pl(12.0).center_y().radius(k.radius.lg).fill(c.bg_deep).border(1.0, c.border_strong).child(comment).child(el().w(4.0));
     bar = bar.child(Button::new("Review").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).shortcut("R").on_press(|s: &mut State| s.set_verdict(DraftKind::Review)).build(k));
-    if !mine {
-        // Your standing verdict shows in place of its button; the other one still changes it.
-        let done = |label: &str, color: Color| {
-            row().h(26.0).px(10.0).gap(6.0).center_y().radius(k.radius.md).fill(color.alpha(0.14)).border(1.0, color.alpha(0.4))
-                .child(dot(color)).child(text(label.to_string()).font(k.ty.small_medium).color(color))
-        };
-        let verdict = i.pr.verdict_of(&s.snap.viewer);
-        bar = bar.child(match verdict {
-            Some("CHANGES_REQUESTED") => done("Changes requested", c.danger.icon),
+    // Your standing verdict shows in place of its button; the other one still changes it.
+    let done = |label: &str, color: Color| {
+        row().h(26.0).px(10.0).gap(6.0).center_y().radius(k.radius.md).fill(color.alpha(0.14)).border(1.0, color.alpha(0.4))
+            .child(dot(color)).child(text(label.to_string()).font(k.ty.small_medium).color(color))
+    };
+    if verdicts {
+        bar = bar.child(match standing {
+            Some(Verdict::RequestChanges) => done("Changes requested", c.danger.icon),
             _ => Button::new("Request changes").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).shortcut("N").on_press(|s: &mut State| s.set_verdict(DraftKind::RequestChanges)).build(k),
         });
-        bar = bar.child(match verdict {
-            Some("APPROVED") => done("Approved", c.success.icon),
+        bar = bar.child(match standing {
+            Some(Verdict::Approve) => done("Approved", c.success.icon),
             _ => Button::new("Approve").variant(ButtonVariant::Contrast).control_size(ControlSize::Small).shortcut("A").on_press(|s: &mut State| s.set_verdict(DraftKind::Approve)).build(k),
         });
     }
     // Green and approved merges now; anything else asks GitHub to merge once it is.
-    let ready = i.pr.review_decision == "APPROVED" && i.pr.checks == "SUCCESS" && i.pr.mergeable != "CONFLICTING";
-    let (label, kind) = if ready { ("Merge", DraftKind::Squash) } else { ("Merge when CI passes", DraftKind::AutoSquash) };
-    bar = bar.child(el().w(1.0).h(18.0).fill(c.border_weak))
-        .child(Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small).shortcut("M").on_press(move |s: &mut State| s.start_draft(num, kind)).build(k));
-    if mine {
+    let merge = match merge {
+        Merge::Now => Some(Button::new("Merge").variant(ButtonVariant::Neutral).control_size(ControlSize::Small).shortcut("M").on_press(move |s: &mut State| s.start_draft(num, DraftKind::Squash)).build(k)),
+        Merge::WhenGreen => Some(Button::new("Merge when CI passes").variant(ButtonVariant::Neutral).control_size(ControlSize::Small).shortcut("M").on_press(move |s: &mut State| s.start_draft(num, DraftKind::AutoSquash)).build(k)),
+        Merge::Queued => Some(done("Merges when CI passes", c.success.icon)),
+        Merge::No => None,
+    };
+    if let Some(m) = merge {
+        bar = bar.child(el().w(1.0).h(18.0).fill(c.border_weak)).child(m);
+    }
+    if close {
         bar = bar.child(Button::new("Close").variant(ButtonVariant::Ghost).control_size(ControlSize::Small).on_press(move |s: &mut State| s.start_draft(num, DraftKind::Close)).build(k));
     }
     bar
@@ -818,7 +827,7 @@ fn side(s: &State, i: &Item, k: &Kit) -> El {
     } else {
         let u = i.pr.url.clone();
         let mut a = col().w_full().gap(8.0);
-        if let Some(act) = i.action.filter(|_| i.pr.is_open() && i.kind == Kind::Mine && !s.sending.contains_key(&num)) {
+        if let Some(act) = i.action.filter(|_| i.pr.is_open() && i.kind == Kind::Mine && !s.sends.doing(num).is_some()) {
             a = a.child(Button::new(act.label()).variant(ButtonVariant::Contrast).shortcut("D").on_press(move |s: &mut State| s.start_draft(num, DraftKind::Action)).build(k).w_full());
         }
         a.child(crate::home::send_status(s, num, k)).child(

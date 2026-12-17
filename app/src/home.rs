@@ -4,6 +4,7 @@ use baton_core::{Ball, Brief, Item, Kind};
 use rune::{Color, El, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit, Markdown, SegmentedControl, Spinner, TextArea};
 
+use crate::states::{SendState, SyncState};
 use crate::{DraftKind, Screen, State, View, ago, ball_color, dot, pod_color, small};
 
 /// Letters ⌘ jumps to workstreams with. Skips the ones macOS and Baton already use
@@ -158,8 +159,10 @@ fn side_row(label: &str, count: usize, color: Option<Color>, on: bool, key: Opti
 
 fn sync_status(s: &State, k: &Kit) -> El {
     let c = &k.c;
-    let (lead, label) = if s.syncing {
+    let (lead, label) = if s.sync.running() {
         (Spinner::new().size(12.0).build(k), "Syncing…".to_string())
+    } else if let SyncState::Failed(_) = &s.sync {
+        (dot(c.danger.icon), "Sync failed".to_string())
     } else if s.snap.synced_at == 0 {
         (dot(c.text_faint), "Not synced yet".to_string())
     } else {
@@ -290,7 +293,7 @@ fn queue_card(i: &Item, idx: usize, s: &State, k: &Kit) -> El {
                         .child(small(context, k, c.text_muted).truncate().shrink()),
                 ),
         )
-        .child(if s.sending.contains_key(&num) {
+        .child(if s.sends.doing(num).is_some() {
             send_status(s, num, k)
         } else {
             Button::new(label)
@@ -518,11 +521,11 @@ fn catch_up_card(prs: &[&Item], s: &State, k: &Kit) -> El {
         return card.child(row().gap(8.0).center_y().child(Spinner::new().size(12.0).build(k)).child(small("Reading the thread…", k, c.text_muted)));
     };
     let (label, color) = agent_state(cu.state.as_deref(), cu.waiting, k);
-    let sending = s.sending.get(&first).filter(|_| s.draft.is_none());
+    let sending = s.sends.doing(first).filter(|_| s.draft.is_none());
     let reply: El = if s.draft.as_ref().is_some_and(|d| d.pr == first && d.kind == DraftKind::Thread) {
         draft_box(s, k)
     } else if let Some(doing) = sending {
-        row().gap(8.0).center_y().child(Spinner::new().size(12.0).build(k)).child(small(doing.clone(), k, c.text_muted))
+        row().gap(8.0).center_y().child(Spinner::new().size(12.0).build(k)).child(small(doing.to_string(), k, c.text_muted))
     } else {
         el()
     };
@@ -649,12 +652,10 @@ pub fn draft_box(s: &State, k: &Kit) -> El {
 /// What is being sent for a PR, with a spinner, or how the last send ended.
 pub fn send_status(s: &State, num: u32, k: &Kit) -> El {
     let c = &k.c;
-    if let Some(doing) = s.sending.get(&num) {
-        return row().gap(8.0).center_y().child(Spinner::new().size(12.0).build(k)).child(small(doing.clone(), k, c.text_muted).truncate().shrink());
-    }
-    match s.sent.get(&num) {
-        Some(Ok(m)) => row().gap(6.0).center_y().child(small("✓", k, c.success.icon)).child(small(m.clone(), k, c.text_muted).truncate().shrink()),
-        Some(Err(e)) => text(format!("Not sent: {e}")).font(k.ty.text_small).color(c.danger.icon).wrap(),
+    match s.sends.get(num) {
+        Some(SendState::Sending { doing, .. }) => row().gap(8.0).center_y().child(Spinner::new().size(12.0).build(k)).child(small(doing.clone(), k, c.text_muted).truncate().shrink()),
+        Some(SendState::Done(Ok(m))) => row().gap(6.0).center_y().child(small("✓", k, c.success.icon)).child(small(m.clone(), k, c.text_muted).truncate().shrink()),
+        Some(SendState::Done(Err(e))) => text(format!("Not sent: {e}")).font(k.ty.text_small).color(c.danger.icon).wrap(),
         None => el(),
     }
 }
@@ -738,7 +739,7 @@ pub fn inspector(s: &State, k: &Kit) -> El {
     } else {
         let u = i.pr.url.clone();
         let mut a = col().w_full().gap(8.0);
-        if let Some(act) = i.action.filter(|_| !s.sending.contains_key(&num)) {
+        if let Some(act) = i.action.filter(|_| !s.sends.doing(num).is_some()) {
             a = a.child(Button::new(act.label()).variant(ButtonVariant::Contrast).shortcut("D").on_press(move |s: &mut State| s.start_draft(num, DraftKind::Action)).build(k).w_full());
         }
         a.child(send_status(s, num, k)).child(
