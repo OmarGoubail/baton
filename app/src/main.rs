@@ -193,6 +193,9 @@ pub struct State {
     pub media: Option<String>,
     /// Long comments opened with Show all, by id.
     pub expanded: HashSet<u64>,
+    /// A PR opened from a link or ⌘K that Baton is still reading from GitHub: its page shows
+    /// at once in a loading state, with GitHub's error if the read fails.
+    pub opening: Option<(u32, Option<String>)>,
     /// Resolved review threads opened to read, by their first comment's id.
     pub open_resolved: HashSet<u64>,
     pub ask: Option<AskChat>,
@@ -538,6 +541,25 @@ impl State {
         hits
     }
 
+    /// GitHub answered for a PR opened by number: fill its loading page in, or show why it
+    /// failed. If you went elsewhere meanwhile, you stay there.
+    fn fetched_pr(&mut self, n: u32, r: Result<Item, String>) {
+        let here = self.screen == Screen::Pr && self.opening.as_ref().is_some_and(|o| o.0 == n);
+        match r {
+            Ok(i) => {
+                self.fetched.insert(n);
+                if self.item(n).is_none() {
+                    self.snap.items.push(i);
+                }
+                if here {
+                    self.show_pr(n);
+                }
+            }
+            Err(e) if here => self.opening = Some((n, Some(e))),
+            Err(e) => self.notice = format!("Couldn't open #{n}: {e}"),
+        }
+    }
+
     /// Opens a PR by number, fetching it first when Baton doesn't track it.
     pub fn find_pr(&mut self, n: u32) {
         self.palette = None;
@@ -545,7 +567,19 @@ impl State {
             self.open_pr(n);
             return;
         }
-        self.notice = format!("Fetching #{n}…");
+        // The page opens now and fills in when GitHub answers.
+        if self.screen == Screen::Pr && self.diff_for == n && self.opening.as_ref().is_some_and(|o| o.1.is_none()) {
+            return;
+        }
+        if self.screen != Screen::Pr || self.diff_for != n {
+            self.back.push(self.place());
+            self.forward.clear();
+        }
+        self.leave();
+        self.opening = Some((n, None));
+        self.diff_for = n;
+        self.detail = None;
+        self.screen = Screen::Pr;
         self.spawn(move || Msg::Fetched(n, baton_core::fetch_pr(n)));
     }
 
@@ -610,6 +644,7 @@ impl State {
     /// Closes what belongs to the page you leave: the peek, the media viewer, and the draft,
     /// which the next page might not show while ⌘Enter would still send it.
     fn leave(&mut self) {
+        self.opening = None;
         self.peek = false;
         self.media = None;
         self.park_draft();
@@ -687,7 +722,8 @@ impl State {
         }
         self.selected = n;
         self.pod_selected = n;
-        let changed = self.diff_for != n;
+        // A page that was loading counts as new: it has no diff or notes yet.
+        let changed = self.diff_for != n || self.opening.take().is_some();
         if let Some(i) = self.item(n) {
             self.diff = pr::diff_state(i);
             self.diff_for = n;
@@ -1163,6 +1199,7 @@ fn init() -> State {
         peek: false,
         media: None,
         expanded: HashSet::new(),
+        opening: None,
         open_resolved: HashSet::new(),
         ask: None,
         hovered: 0,
@@ -1367,15 +1404,7 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                 }
             }
             Msg::Refreshed(Err(_)) => {}
-            Msg::Fetched(n, r) => match r {
-                Ok(i) => {
-                    s.notice.clear();
-                    s.fetched.insert(n);
-                    s.snap.items.push(i);
-                    s.open_pr(n);
-                }
-                Err(e) => s.notice = format!("Couldn't open #{n}: {e}"),
-            },
+            Msg::Fetched(n, r) => s.fetched_pr(n, r),
             Msg::CatchUp(id, c) => {
                 s.fetching.remove(&format!("thread:{id}"));
                 if let Some(c) = c {
@@ -1984,6 +2013,18 @@ fn main() {
                     }
                 }
                 s.refresh_notes();
+            }),
+            // A link to $BATON_PR that Baton doesn't track: the page opens at once and fills in.
+            ("pr-open", |s| {
+                let n: u32 = std::env::var("BATON_PR").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                s.find_pr(n);
+                // Headless runs no background work: with $BATON_FETCH, read it here as the app would.
+                if std::env::var("BATON_FETCH").is_ok() {
+                    let t = std::time::Instant::now();
+                    let r = baton_core::fetch_pr(n);
+                    eprintln!("fetch_pr #{n}: {:.2}s", t.elapsed().as_secs_f32());
+                    s.fetched_pr(n, r);
+                }
             }),
             ("pr-comments", |s| {
                 proto_detail(s, 1198);

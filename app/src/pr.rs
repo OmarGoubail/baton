@@ -892,8 +892,35 @@ fn side(s: &State, i: &Item, k: &Kit) -> El {
         .child(col().w_full().padding(16.0).border_sides([1.0, 0.0, 0.0, 0.0], c.border_weak).child(actions))
 }
 
+/// The PR page while GitHub is read for a PR Baton doesn't track: its number and a spinner at
+/// once, or why it failed with Try again.
+fn opening(s: &State, k: &Kit, inset: f32) -> El {
+    let c = &k.c;
+    let n = s.diff_for;
+    let err = s.opening.as_ref().filter(|o| o.0 == n).and_then(|o| o.1.clone());
+    let bar = row().w_full().h(56.0).px(16.0).pl((inset + 12.0).max(16.0)).gap(10.0).center_y().window_drag()
+        .border_sides([0.0, 0.0, 1.0, 0.0], c.border_weak)
+        .child(row().gap(2.0).center_y()
+            .child(IconButton::new(&rune_kit::glyphs::CHEVRON_LEFT).variant(IconButtonVariant::Ghost).control_size(ControlSize::Small).label("Back").help("Back (Esc)").on_press(|s: &mut State| s.go_back()).build(k))
+            .child(IconButton::new(&crate::everything::HOME).variant(IconButtonVariant::Ghost).control_size(ControlSize::Small).label("Home").help("Everything (⌘1)").on_press(|s: &mut State| s.go(crate::Screen::Home, crate::View::Everything)).build(k)))
+        .child(text(format!("#{n}")).font(k.ty.mono).color(c.text_muted));
+    let body = match err {
+        None => col().gap(10.0).center()
+            .child(row().gap(10.0).center_y().child(Spinner::new().size(16.0).build(k)).child(text(format!("Opening #{n}…")).font(k.ty.ui_medium).color(c.text_strong)))
+            .child(small("Reading the PR and its diff from GitHub", k, c.text_faint)),
+        Some(e) => col().gap(10.0).center().max_w(560.0)
+            .child(text(format!("Couldn't open #{n}")).font(k.ty.ui_medium).color(c.text_strong))
+            .child(small(e, k, c.text_muted).wrap())
+            .child(Button::new("Try again").variant(ButtonVariant::Neutral).control_size(ControlSize::Small).on_press(move |s: &mut State| {
+                s.opening = None;
+                s.find_pr(n);
+            }).build(k)),
+    };
+    col().w_full().h_full().fill(c.bg_base).child(bar).child(col().w_full().grow(1.0).center().padding(24.0).child(body))
+}
+
 pub fn view(s: &State, k: &Kit, inset: f32) -> El {
-    let Some(i) = s.item(s.diff_for) else { return el() };
+    let Some(i) = s.item(s.diff_for) else { return opening(s, k, inset) };
     let kc = k.clone();
     let diff = DiffView::new(|s: &State| &s.diff, |s: &mut State| &mut s.diff)
         .annotation(move |s: &State, a: &Annotation| note(s, a, &kc))

@@ -97,9 +97,14 @@ fn pr(n: &Value) -> Pr {
 /// One PR by number, open or not, for a PR Baton doesn't track yet.
 /// Asks GitHub's REST API, whose quota is separate from GraphQL's, which the sync spends.
 pub fn one(number: u32) -> Result<Pr, String> {
-    let v: Value = serde_json::from_str(&gh(&["api", &format!("repos/{REPO}/pulls/{number}")])?).map_err(|e| e.to_string())?;
+    // The PR and its reviews are two calls; they run side by side.
+    let (pull, reviews) = std::thread::scope(|sc| {
+        let r = sc.spawn(|| gh(&["api", &format!("repos/{REPO}/pulls/{number}/reviews?per_page=100")]));
+        (gh(&["api", &format!("repos/{REPO}/pulls/{number}")]), r.join().unwrap_or_else(|_| Err("gh: crashed".into())))
+    });
+    let v: Value = serde_json::from_str(&pull?).map_err(|e| e.to_string())?;
     // Each reviewer's latest verdict; comments alone don't change it.
-    let reviews: Vec<Value> = serde_json::from_str(&gh(&["api", &format!("repos/{REPO}/pulls/{number}/reviews?per_page=100")])?).unwrap_or_default();
+    let reviews: Vec<Value> = serde_json::from_str(&reviews?).unwrap_or_default();
     let mut latest: Vec<(String, String)> = Vec::new();
     for r in &reviews {
         let (who, state) = (s(&r["user"]["login"]), s(&r["state"]));

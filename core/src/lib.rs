@@ -335,8 +335,18 @@ pub fn fetch_pr(number: u32) -> Result<Item, String> {
     if demo::on() {
         return Err("The demo has only its own PRs".into());
     }
-    let pr = github::one(number)?;
-    github::prefetch_diffs(&[&pr]);
+    // The diff comes from GitHub beside the PR's own read, not from a fetch into the mirror,
+    // which takes seconds on a big repo. Briefs and Ask fill the mirror when they need it.
+    let (pr, patch) = std::thread::scope(|sc| {
+        let d = sc.spawn(|| github::gh_api(&["pr", "diff", &number.to_string(), "-R", &repo()]).ok());
+        (github::one(number), d.join().ok().flatten())
+    });
+    let pr = pr?;
+    match patch {
+        Some(p) if !db::has_diff(&pr) => _ = db::put_diff(&pr, &p),
+        Some(_) => {}
+        None => _ = github::prefetch_diffs(&[&pr]),
+    }
     Ok(ball::other_item(&pr, Kind::Team))
 }
 

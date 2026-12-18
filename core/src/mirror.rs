@@ -92,7 +92,9 @@ pub fn diff(pr: &Pr) -> Result<String, String> {
     git(&["diff", "--no-color", "--no-ext-diff", "-M", mb.trim(), &pr.head_sha])
 }
 
-/// The merge base, for briefs: `git diff <it> <head>` is the PR's diff.
+/// The merge base, for briefs: `git diff <it> <head>` is the PR's diff. A PR opened from a
+/// link isn't in the mirror yet, so a miss fetches it once and asks again.
 pub fn merge_base(pr: &Pr) -> Option<String> {
-    git(&["merge-base", &format!("refs/heads/{}", pr.base), &pr.head_sha]).ok().map(|s| s.trim().to_string())
+    let base = || git(&["merge-base", &format!("refs/heads/{}", pr.base), &pr.head_sha]).ok().map(|s| s.trim().to_string());
+    base().or_else(|| fetch(&[pr]).ok().and_then(|_| base()))
 }
