@@ -3,5 +3,7 @@ target
 
 # Local settings and secrets for the service and the iOS build
 serve/baton.env
+serve/amp.env
 ios/Local.xcconfig
+ios/install.env
 ios/build/

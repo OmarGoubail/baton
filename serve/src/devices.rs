@@ -62,9 +62,9 @@ pub fn check(header: &str) -> Option<String> {
     let mut found = None;
     for (name, token, _) in load() {
         let t = token.as_bytes();
-        let mut diff = (t.len() ^ given.len()) as u8;
-        for i in 0..t.len() {
-            diff |= t[i] ^ given.get(i).copied().unwrap_or(0);
+        let mut diff = u8::from(t.len() != given.len());
+        for (i, b) in t.iter().enumerate() {
+            diff |= b ^ given.get(i).copied().unwrap_or(0);
         }
         if diff == 0 && !t.is_empty() {
             found = Some(name);

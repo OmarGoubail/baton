@@ -26,11 +26,11 @@ RUN curl -fsSL https://ampcode.com/install.sh | AMP_HOME=/opt/amp bash \
  && ln -sf /opt/amp/bin/amp /usr/local/bin/amp && amp --version
 COPY --from=build /src/target/release/baton-serve /src/target/release/baton /usr/local/bin/
 # All state lives in /data: Baton's database and mirror, and the tools' own config and caches.
-RUN mkdir -p /data && chown 10001:10001 /data
+# The mirror is its own volume, which the briefer mounts read-only; new volumes copy this owner.
+RUN mkdir -p /data/baton/repos && chown -R 10001:10001 /data
 ENV HOME=/data/home BATON_HOME=/data/baton GH_CONFIG_DIR=/data/gh XDG_CONFIG_HOME=/data/home/.config \
     XDG_CACHE_HOME=/data/home/.cache BATON_LISTEN=0.0.0.0:8080
 USER 10001:10001
-VOLUME /data
 EXPOSE 8080
 HEALTHCHECK --interval=60s --timeout=5s CMD curl -fsS http://127.0.0.1:8080/v1/health || exit 1
 ENTRYPOINT ["/bin/sh", "-c", "mkdir -p \"$HOME\" \"$BATON_HOME\" \"$GH_CONFIG_DIR\" && exec baton-serve \"$@\"", "baton-serve"]

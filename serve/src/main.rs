@@ -8,10 +8,13 @@
 //!   baton-serve device add <name>     make a device token and print it with a pairing link
 //!   baton-serve device list           list devices
 //!   baton-serve device remove <name>  revoke a device
+//!   baton-serve briefer               run brief agents for the service (see briefer.rs)
+//!   baton-serve brief <n>             write PR n's brief now, through the briefer
 //!
 //! Environment: BATON_HOME (data), BATON_URL (this service's tailnet URL, for pairing links),
 //! BATON_ALLOW_LOGINS (optional: comma-separated Tailscale logins that `tailscale serve` must
-//! report, in addition to the token), BATON_BRIEFS=0 (no briefs), BATON_DEMO=1 (demo data).
+//! report, in addition to the token), BATON_BRIEFER_URL (the briefer; without it there are
+//! no briefs), BATON_BRIEFS=0 (no briefs), BATON_DEMO=1 (demo data).
 //!
 //! API (JSON; every route but /v1/health needs `Authorization: Bearer <device token>`):
 //!   GET  /v1/health              { ok, version }
@@ -19,9 +22,11 @@
 //!   POST /v1/sync                asks for a sync now; 202
 //!   GET  /v1/pr/<n>              { item, brief, diff, checks, comments, conversation }
 //!   POST /v1/pr/<n>/review       { verdict: approve|request_changes|comment, body, head_sha,
-//!                                  confirmed: true }. Refused unless confirmed, and refused
-//!                                  with 409 when the PR's head moved since the client read it.
+//!                                  confirmed: true }. Refused unless confirmed, without
+//!                                  head_sha, when GitHub can't be read, and with 409 when
+//!                                  the PR's head moved since the client read it.
 
+mod briefer;
 mod devices;
 mod worker;
 
@@ -44,6 +49,18 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] | ["serve"] => serve(),
+        ["briefer"] => briefer::run(),
+        ["brief", n] => {
+            let url = std::env::var("BATON_BRIEFER_URL").unwrap_or_default();
+            let Ok(n) = n.trim_start_matches('#').parse() else { fail("usage: baton-serve brief <number>") };
+            if url.is_empty() {
+                fail("Set BATON_BRIEFER_URL: briefs run only in the briefer");
+            }
+            match find(n).map_err(|(_, v)| v["error"].as_str().unwrap_or("not found").to_string()).and_then(|i| briefer::write(&url, &i.pr)) {
+                Ok(b) => println!("{}", serde_json::to_string_pretty(&b).unwrap_or_default()),
+                Err(e) => fail(&e),
+            }
+        }
         ["device", "add", name] => match devices::add(name) {
             Ok(token) => {
                 let url = std::env::var("BATON_URL").unwrap_or_default();
@@ -221,14 +238,19 @@ fn review(ctx: &Ctx, n: u32, body: &[u8], device: &str) -> (u16, Value) {
     if item.pr.author == snap.viewer {
         return (400, json!({ "error": "You can't review your own PR" }));
     }
-    // GitHub's view can be newer than the snapshot, so check the head GitHub has now.
-    let now = baton_core::refresh(&item.pr).unwrap_or_else(|_| item.pr.clone());
+    // The review is for the commit the person read, checked against what GitHub has now. When
+    // GitHub can't be read, nothing is sent.
+    let Some(seen) = req["head_sha"].as_str().filter(|s| !s.is_empty()) else {
+        return (400, json!({ "error": "Missing head_sha: which commit did you read?" }));
+    };
+    let now = match baton_core::refresh(&item.pr) {
+        Ok(p) => p,
+        Err(e) => return (502, json!({ "error": format!("Couldn't read #{n} from GitHub, so nothing was sent: {e}") })),
+    };
     if !now.is_open() {
         return (409, json!({ "error": format!("#{n} is {} now, so nothing was sent", now.ended().unwrap_or("closed").to_lowercase()) }));
     }
-    if let Some(seen) = req["head_sha"].as_str().filter(|s| !s.is_empty())
-        && seen != now.head_sha
-    {
+    if seen != now.head_sha {
         return (409, json!({ "error": format!("#{n} has new commits since you read it, so nothing was sent. Read it again.") }));
     }
     let result = act::review(&item, verdict, text);

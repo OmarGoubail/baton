@@ -60,12 +60,10 @@ pub fn load_brief(pr: &Pr) -> Option<Brief> {
     crate::db::brief(pr)
 }
 
-pub fn write_brief(pr: &Pr) -> Result<Brief, String> {
-    if crate::demo::on() {
-        return Err("The demo writes no briefs".into());
-    }
+/// The prompt a brief agent runs with, in Baton's mirror of the repo (`mirror::path()`).
+pub fn brief_prompt(pr: &Pr) -> Result<String, String> {
     let base = crate::mirror::merge_base(pr).ok_or("the PR isn't in Baton's mirror yet")?;
-    let prompt = format!(
+    Ok(format!(
         "You write a review brief for a busy engineer on the same team. Read-only: do not edit files, commit, push, \
          comment on GitHub, or start other threads.\n\n\
          PR #{n} by {author}: {title}\n{url}\nYou are in a bare git mirror of the repo. `git diff {base} {sha}` is the \
@@ -89,7 +87,15 @@ pub fn write_brief(pr: &Pr) -> Result<Brief, String> {
         title = pr.title,
         url = pr.url,
         sha = pr.head_sha,
-    );
+    ))
+}
+
+/// Writes a PR's brief with the agent Settings chose, running in Baton's mirror.
+pub fn write_brief(pr: &Pr) -> Result<Brief, String> {
+    if crate::demo::on() {
+        return Err("The demo writes no briefs".into());
+    }
+    let prompt = brief_prompt(pr)?;
     let title = format!("Baton brief #{}", pr.number);
     let limit = std::time::Duration::from_secs(15 * 60);
     let (provider, model) = brief_model();
@@ -98,6 +104,11 @@ pub fn write_brief(pr: &Pr) -> Result<Brief, String> {
         "claude" => crate::amp::ask_claude(&prompt, &model, &crate::mirror::path(), limit)?,
         _ => crate::amp::ask(&prompt, &title, (!model.is_empty()).then_some(model.as_str()), &crate::mirror::path(), limit)?,
     };
+    save_brief(pr, &text)
+}
+
+/// Reads a brief agent's answer, keeps at most three looks, and saves it for the PR's head.
+pub fn save_brief(pr: &Pr, text: &str) -> Result<Brief, String> {
     let (start, end) = (text.find('{').ok_or("no JSON in the brief")?, text.rfind('}').ok_or("no JSON in the brief")?);
     let mut b: Brief = serde_json::from_str(&text[start..=end]).map_err(|e| format!("brief JSON: {e}"))?;
     b.head_sha = pr.head_sha.clone();

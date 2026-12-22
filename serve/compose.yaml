@@ -1,26 +1,63 @@
 # Baton service. Tailnet only: it listens on 127.0.0.1, and `tailscale serve` (never Funnel)
-# puts HTTPS in front of it. Secrets and your settings go in serve/baton.env, which git ignores.
+# puts HTTPS in front of it. Settings and secrets go in serve/baton.env and serve/amp.env,
+# which git ignores. See serve/README.md.
 #
-#   cp serve/baton.env.example serve/baton.env && $EDITOR serve/baton.env
 #   docker compose -f serve/compose.yaml up -d --build
 #   sudo tailscale serve --bg --https=8448 http://127.0.0.1:7878
+
+# The restrictions both containers share. tmpfs needs exec: amp loads code from /tmp.
+x-locked: &locked
+  image: baton-serve
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:size=256m,exec"]
+
 services:
+  # The service: GitHub, Amp thread links, the database, the mirror and the device tokens.
   baton:
+    <<: *locked
     build:
       context: ..
       dockerfile: serve/Dockerfile
-    image: baton-serve
-    restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs: ["/tmp:size=256m"]
-    env_file: [baton.env]
+    env_file: [baton.env, amp.env]
+    environment:
+      BATON_BRIEFER_URL: http://briefer:8081
     ports: ["127.0.0.1:${BATON_PORT:-7878}:8080"]
-    volumes: ["baton-data:/data"]
-    # Briefs run one amp process at a time; the git mirror's fetches are the other big user.
-    mem_limit: 1536m
-    cpus: 1.5
+    volumes:
+      - baton-data:/data
+      - baton-mirror:/data/baton/repos
+    depends_on: [briefer]
+    mem_limit: 1g
+    cpus: 1.0
+
+  # Brief agents. They read PR text anyone can write, so this container holds no GitHub token
+  # and no device tokens: another user, only amp.env, the mirror read-only, no data volume,
+  # its own PID namespace, and no published port. The service reaches it on this network only.
+  briefer:
+    <<: *locked
+    command: ["briefer"]
+    pull_policy: never
+    user: "10002:10002"
+    env_file: [amp.env]
+    environment:
+      HOME: /tmp/home
+      BATON_HOME: /tmp/baton
+      GH_CONFIG_DIR: /tmp/gh
+      XDG_CONFIG_HOME: /tmp/home/.config
+      XDG_CACHE_HOME: /tmp/home/.cache
+      BATON_LISTEN: 0.0.0.0:8081
+      BATON_MIRRORS: /mirror
+      # The mirror belongs to the service's user; let git read it.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: "*"
+    volumes:
+      - baton-mirror:/mirror:ro
+    mem_limit: 768m
+    cpus: 1.0
 
 volumes:
   baton-data: {}
+  baton-mirror: {}

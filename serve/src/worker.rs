@@ -45,7 +45,10 @@ pub fn run(status: Arc<Mutex<Status>>, wake: Receiver<()>) {
                 }
             }
         }
-        let briefs_on = std::env::var("BATON_BRIEFS").map_or(true, |v| v != "0");
+        // Brief agents read PR text anyone can write, so they run only in the briefer, which
+        // holds no GitHub or device tokens. Without one, there are no briefs.
+        let briefer = std::env::var("BATON_BRIEFER_URL").ok().filter(|u| !u.is_empty());
+        let briefs_on = briefer.is_some() && std::env::var("BATON_BRIEFS").map_or(true, |v| v != "0");
         let mut asked = false;
         if let (Ok(snap), true) = (&result, briefs_on) {
             let wanted: Vec<baton_core::Pr> = snap
@@ -61,7 +64,7 @@ pub fn run(status: Arc<Mutex<Status>>, wake: Receiver<()>) {
                     break;
                 }
                 status.lock().unwrap().briefing = Some(pr.number);
-                if let Err(e) = baton_core::write_brief(&pr) {
+                if let Err(e) = crate::briefer::write(briefer.as_deref().unwrap_or_default(), &pr) {
                     eprintln!("brief #{} failed: {e}", pr.number);
                     failed.insert((pr.number, pr.head_sha.clone()));
                 }

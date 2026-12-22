@@ -4,7 +4,7 @@
 
 pub mod act;
 pub mod ask;
-mod amp;
+pub mod amp;
 mod ball;
 pub use ball::reviewed;
 mod brief;
@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 pub use ball::draft;
 pub use detail::Comment;
-pub use brief::{AMP_MODELS, Brief, CLAUDE_MODELS, DEFAULT_RULES, Look, brief_model, load_brief, review_rules, write_brief};
+pub use brief::{AMP_MODELS, Brief, CLAUDE_MODELS, DEFAULT_RULES, Look, brief_model, brief_prompt, load_brief, review_rules, save_brief, write_brief};
 
 /// The GitHub repo Baton follows, as `owner/name`, written with `{REPO}` in format strings.
 /// It reads Settings each time, so a change applies on the next call.

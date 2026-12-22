@@ -3,8 +3,14 @@
 The Baton service gives Baton's data and actions to the iPhone app and to other clients. It runs on one machine that is always on. Only that machine holds the GitHub and Amp credentials. Each client holds one device token.
 
 ```
-iPhone (or another device) --HTTPS on your tailnet, device token--> tailscale serve --> baton-serve in Docker --gh, git, amp--> GitHub, Amp
+iPhone (or another device) --HTTPS on your tailnet, device token--> tailscale serve --> baton (container) --gh, git--> GitHub
+                                                                                          |
+                                                                  prompt + mirror name, over the compose network (no published port)
+                                                                                          v
+                                                                              briefer (container) --amp--> Amp
 ```
+
+Two containers run. `baton` holds the GitHub token and the device tokens, reads GitHub and sends the reviews you confirm. `briefer` runs the brief agents. It gets only the Amp key and a read-only copy of the git mirror, because a brief agent runs shell commands in a PR's code, and that code can try to make the agent leak secrets.
 
 ## Security
 
@@ -12,21 +18,24 @@ iPhone (or another device) --HTTPS on your tailnet, device token--> tailscale se
 - Do not use Tailscale Funnel. Do not publish a public port.
 - Every request except `/v1/health` needs a device token. Each device has its own token, so you can revoke one device.
 - `BATON_ALLOW_LOGINS` can also require a Tailscale login. The service does not trust the login header alone.
-- A review is sent only when the client says that you confirmed it. The service refuses a review when the PR has new commits since you read it. It writes each review to `writes.log`.
-- The container runs as a user that is not root. It has a read-only root file system and no Linux capabilities. All state is in the `baton-data` volume.
+- A review is sent only when the client says that you confirmed it. The client must also say which commit you read (`head_sha`). The service reads the PR from GitHub again first. It refuses the review when the PR has new commits (409) and when it cannot read GitHub (502). It writes each review to `writes.log`.
+- Each container runs as a user that is not root. It has a read-only root file system and no Linux capabilities. `/tmp` is a small tmpfs. State is in the `baton-data` volume, which only `baton` mounts.
+- The briefer refuses to start when it sees `GH_TOKEN`, `GITHUB_TOKEN`, `BATON_GITHUB_REPO` or a `devices.json`. It has no published port, mounts the mirror read-only, and runs one agent at a time. It can read the Amp key, because `amp` needs it.
 
 ## Deploy
 
 1. Clone the repo on the host, and go to the repo root.
-2. Make the settings file: `cp serve/baton.env.example serve/baton.env && chmod 600 serve/baton.env`.
-3. Fill in `GH_TOKEN`, `AMP_API_KEY`, `BATON_GITHUB_REPO` and `BATON_URL` in `serve/baton.env`.
+2. Make the settings files: `cp serve/baton.env.example serve/baton.env && cp serve/amp.env.example serve/amp.env && chmod 600 serve/*.env`.
+3. Fill in `GH_TOKEN`, `BATON_GITHUB_REPO` and `BATON_URL` in `serve/baton.env`, and `AMP_API_KEY` in `serve/amp.env`. Do not put the Amp key in `baton.env` or the GitHub token in `amp.env`.
 4. Build and start: `docker compose -f serve/compose.yaml up -d --build`.
 5. Put it on your tailnet: `sudo tailscale serve --bg --https=8448 http://127.0.0.1:7878`.
 6. Make sure that Funnel is off for this port: `tailscale funnel status` must not show 8448.
 7. Add a device: `docker compose -f serve/compose.yaml exec baton baton-serve device add iphone`.
 8. Open the pairing link on the device, or show it as a QR code: `qrencode -t ansiutf8 '<link>'`.
 
-The first sync takes one to two minutes. Then the service syncs every five minutes, and writes briefs for PRs that do not have one, one at a time.
+The first sync takes one to two minutes. Then the service syncs every five minutes, and asks the briefer for briefs for PRs that do not have one, one at a time.
+
+To check the isolation, run `serve/test-briefer.sh` from the repo root while the containers run. Each line must say PASS. `serve/test-briefer.sh --agent` also gives a real brief agent a hostile prompt, which costs one Amp run. To write one PR's brief now, run `docker compose -f serve/compose.yaml exec baton baton-serve brief <n>`.
 
 Set `BATON_PORT` in the shell before step 4 to use a port other than 7878.
 
@@ -70,4 +79,4 @@ Pull the repo, and run step 4 again. The Amp CLI in the image updates only when 
 
 ## Run it without Docker
 
-`cargo build --release -p baton-serve`, then run `target/release/baton-serve` with the same variables as in `baton.env`. `BATON_DEMO=1` serves the made-up demo data with no GitHub or Amp.
+`cargo build --release -p baton-serve`, then run `target/release/baton-serve` with the same variables as in `baton.env`. Without `BATON_BRIEFER_URL` there are no briefs. `BATON_DEMO=1` serves the made-up demo data with no GitHub or Amp.
