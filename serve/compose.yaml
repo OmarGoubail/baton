@@ -1,0 +1,26 @@
+# Baton service. Tailnet only: it listens on 127.0.0.1, and `tailscale serve` (never Funnel)
+# puts HTTPS in front of it. Secrets and your settings go in serve/baton.env, which git ignores.
+#
+#   cp serve/baton.env.example serve/baton.env && $EDITOR serve/baton.env
+#   docker compose -f serve/compose.yaml up -d --build
+#   sudo tailscale serve --bg --https=8448 http://127.0.0.1:7878
+services:
+  baton:
+    build:
+      context: ..
+      dockerfile: serve/Dockerfile
+    image: baton-serve
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=256m"]
+    env_file: [baton.env]
+    ports: ["127.0.0.1:${BATON_PORT:-7878}:8080"]
+    volumes: ["baton-data:/data"]
+    # Briefs run one amp process at a time; the git mirror's fetches are the other big user.
+    mem_limit: 1536m
+    cpus: 1.5
+
+volumes:
+  baton-data: {}

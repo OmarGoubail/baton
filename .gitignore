@@ -1,2 +1,7 @@
 target
 /.amp/in/
+
+# Local settings and secrets for the service and the iOS build
+serve/baton.env
+ios/Local.xcconfig
+ios/build/
