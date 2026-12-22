@@ -8,7 +8,7 @@
 //!   baton-serve device add <name>     make a device token and print it with a pairing link
 //!   baton-serve device list           list devices
 //!   baton-serve device remove <name>  revoke a device
-//!   baton-serve briefer               run brief agents for the service (see briefer.rs)
+//!   baton-serve briefer               write briefs for the service (see briefer.rs)
 //!   baton-serve brief <n>             write PR n's brief now, through the briefer
 //!
 //! Environment: BATON_HOME (data), BATON_URL (this service's tailnet URL, for pairing links),

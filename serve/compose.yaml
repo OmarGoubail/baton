@@ -1,6 +1,6 @@
 # Baton service. Tailnet only: it listens on 127.0.0.1, and `tailscale serve` (never Funnel)
-# puts HTTPS in front of it. Settings and secrets go in serve/baton.env and serve/amp.env,
-# which git ignores. See serve/README.md.
+# puts HTTPS in front of it. Settings and secrets go in serve/baton.env and serve/briefer.env,
+# which git ignores. Sign in to Amp once with `amp login` in the baton container. See serve/README.md.
 #
 #   docker compose -f serve/compose.yaml up -d --build
 #   sudo tailscale serve --bg --https=8448 http://127.0.0.1:7878
@@ -16,12 +16,13 @@ x-locked: &locked
 
 services:
   # The service: GitHub, Amp thread links, the database, the mirror and the device tokens.
+  # Its Amp sign-in (`amp login`) is in /data/home, on the data volume.
   baton:
     <<: *locked
     build:
       context: ..
       dockerfile: serve/Dockerfile
-    env_file: [baton.env, amp.env]
+    env_file: [baton.env]
     environment:
       BATON_BRIEFER_URL: http://briefer:8081
     ports: ["127.0.0.1:${BATON_PORT:-7878}:8080"]
@@ -32,15 +33,15 @@ services:
     mem_limit: 1g
     cpus: 1.0
 
-  # Brief agents. They read PR text anyone can write, so this container holds no GitHub token
-  # and no device tokens: another user, only amp.env, the mirror read-only, no data volume,
-  # its own PID namespace, and no published port. The service reaches it on this network only.
+  # Briefs. They read PR text anyone can write, so the model gets only read-only git tools, and
+  # this container holds only the model key: no GitHub token, no Amp sign-in, no device tokens.
+  # Another user, the mirror read-only, no data volume, its own PID namespace, no published port.
   briefer:
     <<: *locked
     command: ["briefer"]
     pull_policy: never
     user: "10002:10002"
-    env_file: [amp.env]
+    env_file: [briefer.env]
     environment:
       HOME: /tmp/home
       BATON_HOME: /tmp/baton

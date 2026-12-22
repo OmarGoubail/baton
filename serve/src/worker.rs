@@ -45,8 +45,8 @@ pub fn run(status: Arc<Mutex<Status>>, wake: Receiver<()>) {
                 }
             }
         }
-        // Brief agents read PR text anyone can write, so they run only in the briefer, which
-        // holds no GitHub or device tokens. Without one, there are no briefs.
+        // Briefs read PR text anyone can write, so they are written only in the briefer, which
+        // holds no GitHub token, Amp sign-in or device tokens. Without one, there are no briefs.
         let briefer = std::env::var("BATON_BRIEFER_URL").ok().filter(|u| !u.is_empty());
         let briefs_on = briefer.is_some() && std::env::var("BATON_BRIEFS").map_or(true, |v| v != "0");
         let mut asked = false;

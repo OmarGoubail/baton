@@ -21,7 +21,8 @@ RUN arch="$(dpkg --print-architecture)" \
  && curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.tar.gz" | tar xz -C /tmp \
  && mv /tmp/gh_*/bin/gh /usr/local/bin/gh && rm -rf /tmp/gh_* \
  && git config --system credential.https://github.com.helper '!gh auth git-credential'
-# amp for thread links and briefs (AMP_API_KEY from the environment). Rebuild the image to update it.
+# amp for thread links. Sign in once with `amp login` in the baton container; the sign-in is
+# kept in $HOME, on the data volume. Rebuild the image to update amp.
 RUN curl -fsSL https://ampcode.com/install.sh | AMP_HOME=/opt/amp bash \
  && ln -sf /opt/amp/bin/amp /usr/local/bin/amp && amp --version
 COPY --from=build /src/target/release/baton-serve /src/target/release/baton /usr/local/bin/
@@ -32,5 +33,6 @@ ENV HOME=/data/home BATON_HOME=/data/baton GH_CONFIG_DIR=/data/gh XDG_CONFIG_HOM
     XDG_CACHE_HOME=/data/home/.cache BATON_LISTEN=0.0.0.0:8080
 USER 10001:10001
 EXPOSE 8080
-HEALTHCHECK --interval=60s --timeout=5s CMD curl -fsS http://127.0.0.1:8080/v1/health || exit 1
+# Each container checks the port it listens on: 8080 for the service, 8081 for the briefer.
+HEALTHCHECK --interval=60s --timeout=5s CMD curl -fsS "http://127.0.0.1:${BATON_LISTEN##*:}/v1/health" || exit 1
 ENTRYPOINT ["/bin/sh", "-c", "mkdir -p \"$HOME\" \"$BATON_HOME\" \"$GH_CONFIG_DIR\" && exec baton-serve \"$@\"", "baton-serve"]
