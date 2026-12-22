@@ -800,16 +800,16 @@ impl State {
                 let token = std::process::Command::new("gh").args(["auth", "token"]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
                 let mut req = ureq::get(&url);
                 if !token.is_empty() && url.starts_with("https://github.com/") {
-                    req = req.set("Authorization", &format!("token {token}"));
+                    req = req.header("Authorization", &format!("token {token}"));
                 }
                 let Ok(r) = req.call() else { return Msg::Video(url, None) };
-                let ext = match r.content_type() {
+                let ext = match r.body().mime_type().unwrap_or_default() {
                     "video/quicktime" => "mov",
                     "video/webm" => "webm",
                     _ => "mp4",
                 };
                 let mut bytes = Vec::new();
-                let _ = std::io::Read::read_to_end(&mut std::io::Read::take(r.into_reader(), 300 << 20), &mut bytes);
+                let _ = std::io::Read::read_to_end(&mut std::io::Read::take(r.into_body().into_reader(), 300 << 20), &mut bytes);
                 let p = dir.join(format!("{id}.{ext}"));
                 let ok = !bytes.is_empty() && std::fs::write(&p, &bytes).is_ok();
                 Msg::Video(url, ok.then_some(p))
@@ -826,11 +826,11 @@ impl State {
                 let token = std::process::Command::new("gh").args(["auth", "token"]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
                 let mut req = ureq::get(&url);
                 if !token.is_empty() && url.starts_with("https://github.com/") {
-                    req = req.set("Authorization", &format!("token {token}"));
+                    req = req.header("Authorization", &format!("token {token}"));
                 }
                 let mut bytes = Vec::new();
                 if let Ok(r) = req.call() {
-                    let _ = std::io::Read::read_to_end(&mut std::io::Read::take(r.into_reader(), 20 << 20), &mut bytes);
+                    let _ = std::io::Read::read_to_end(&mut std::io::Read::take(r.into_body().into_reader(), 20 << 20), &mut bytes);
                 }
                 Msg::Image(url, bytes)
             });
@@ -1975,7 +1975,10 @@ fn main() {
                 let url = "https://example.com/everything.png".to_string();
                 let cache = ImageCache::new(std::sync::Arc::new(|| {}));
                 if let Ok(bytes) = std::fs::read("docs/media/everything.png") {
-                    s.images.insert(url.clone(), cache.load(bytes));
+                    // Headless has no waker to rebuild once the decoder finishes, so wait for it here.
+                    let img = cache.load(bytes);
+                    let _ = img.wait();
+                    s.images.insert(url.clone(), img);
                 }
                 s.image_cache = Some(cache);
                 if let Some(i) = s.snap.items.iter_mut().find(|i| i.pr.number == 1204) {

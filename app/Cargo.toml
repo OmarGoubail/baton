@@ -11,5 +11,5 @@ path = "src/main.rs"
 baton-core.workspace = true
 rune.workspace = true
 rune-kit = { workspace = true, features = ["markdown", "mermaid"] }
-ureq = "2"
-rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "cd10678fe8d175fb58527dd3a7871983a7b887d6" }
+ureq = "3"
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "cfff2610e12244d7c967d236d4a2f89d789cd952" }
