@@ -1,0 +1,23 @@
+[package]
+name = "baton-phone"
+version.workspace = true
+edition.workspace = true
+
+# A static library for the Xcode app in ios/, and a binary for the Simulator and desktop.
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[[bin]]
+name = "baton-phone"
+path = "src/main.rs"
+
+[dependencies]
+baton-core.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq = { version = "3", features = ["json"] }
+
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+security-framework = "3"

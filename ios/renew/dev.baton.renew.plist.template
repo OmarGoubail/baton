@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- ios/renew/load.sh fills in BATON_IOS and HOME and loads this as a LaunchAgent. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.baton.renew</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>BATON_IOS/install.sh</string>
+	</array>
+	<!-- Every 2 hours, and at login. The script exits at once while the build has time left. -->
+	<key>StartInterval</key>
+	<integer>7200</integer>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>HOME/Library/Logs/Baton/renew.out.log</string>
+	<key>StandardErrorPath</key>
+	<string>HOME/Library/Logs/Baton/renew.out.log</string>
+</dict>
+</plist>

@@ -1,0 +1,10 @@
+// Shared build settings. Your own team and bundle ID go in Local.xcconfig, which git ignores.
+// Copy Local.xcconfig.example to Local.xcconfig and fill it in.
+PRODUCT_NAME = Baton
+PRODUCT_BUNDLE_IDENTIFIER = dev.baton.phone
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"
