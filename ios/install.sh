@@ -20,27 +20,56 @@ DEVICE=""
 RENEW_DAYS=3
 WARN_DAYS=2
 ATTEMPTS=3
+DEVELOPER_DIR="${DEVELOPER_DIR:-}"
 [ -f "$IOS/install.env" ] && . "$IOS/install.env"
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" | tee -a "$LOG"; }
 notify() {
+    log "Notified: $1. $2"
     osascript -e "display notification \"$2\" with title \"$1\" sound name \"Funk\"" >/dev/null 2>&1 || true
 }
 
 # Seconds until the installed build expires, from the expiry this script last recorded.
+# 0 when this script has never installed Baton.
+installed() { [ -s "$EXPIRY_FILE" ]; }
 left() {
-    [ -s "$EXPIRY_FILE" ] || { echo 0; return; }
+    installed || { echo 0; return; }
     echo $(( $(cat "$EXPIRY_FILE") - $(date +%s) ))
 }
 
-warn_if_close() {
+# Where Baton on the phone stands, for a notification.
+standing() {
     l=$(left)
-    if [ "$l" -le $((WARN_DAYS * 86400)) ]; then
-        if [ "$l" -le 0 ]; then msg="Baton on your iPhone has expired."; else msg="Baton on your iPhone stops opening in $((l / 3600)) h."; fi
-        notify "Baton needs renewing" "$msg Keep the phone unlocked on this Mac's network, or run ios/install.sh --force. Log: $LOG"
+    if ! installed; then echo "Baton isn't on your iPhone yet."
+    elif [ "$l" -le 0 ]; then echo "Baton on your iPhone has expired."
+    else echo "Baton on your iPhone stops opening in $((l / 3600)) h."
     fi
 }
+
+# After a failed install: notify when it was a first install or expiry is close.
+warn_if_close() {
+    if ! installed || [ "$(left)" -le $((WARN_DAYS * 86400)) ]; then
+        notify "Baton needs installing" "$(standing) Keep the phone unlocked on this Mac's network, then run ios/install.sh --force. Log: $LOG"
+    fi
+}
+
+# xcodebuild needs Xcode, not the Command Line Tools that xcode-select often points at.
+if [ -z "$DEVELOPER_DIR" ] && { xcode-select -p 2>/dev/null | grep -q CommandLineTools || ! xcrun --find xcodebuild >/dev/null 2>&1; }; then
+    # /Applications/Xcode.app, else the highest version of /Applications/Xcode*.app.
+    newest=$(for x in /Applications/Xcode*.app; do
+        v=$(plutil -extract CFBundleShortVersionString raw -o - "$x/Contents/Info.plist" 2>/dev/null) && echo "$v $x"
+    done | sort -V -r | head -1 | cut -d' ' -f2-)
+    for x in /Applications/Xcode.app "$newest"; do
+        if [ -x "$x/Contents/Developer/usr/bin/xcodebuild" ]; then DEVELOPER_DIR="$x/Contents/Developer"; break; fi
+    done
+    if [ -z "$DEVELOPER_DIR" ]; then
+        log "Xcode isn't in /Applications. Install it, or set DEVELOPER_DIR in $IOS/install.env."
+        notify "Baton can't build" "Xcode isn't installed. Install it, or set DEVELOPER_DIR in ios/install.env."
+        exit 2
+    fi
+fi
+[ -n "$DEVELOPER_DIR" ] && export DEVELOPER_DIR
 
 if [ -z "$DEVICE" ]; then
     log "Set DEVICE in $IOS/install.env (see install.env.example)."
@@ -58,7 +87,10 @@ APP="$DERIVED/Build/Products/Release-iphoneos/Baton.app"
 build() {
     xcodebuild -project "$IOS/Baton.xcodeproj" -scheme Baton -configuration Release \
         -destination 'generic/platform=iOS' -derivedDataPath "$DERIVED" \
-        -allowProvisioningUpdates build >>"$LOG" 2>&1
+        -allowProvisioningUpdates build >"$STATE/last-build.log" 2>&1
+    rc=$?
+    cat "$STATE/last-build.log" >>"$LOG"
+    return $rc
 }
 
 # The expiry date in the profile Xcode embedded, in seconds since 1970.
@@ -68,11 +100,16 @@ built_expiry() {
     date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$d" +%s
 }
 
-log "Building Baton for $DEVICE (installed build has $(( $(left) / 3600 )) h left)."
+if installed; then was="installed build has $(( $(left) / 3600 )) h left"; else was="not installed yet"; fi
+log "Building Baton for $DEVICE with ${DEVELOPER_DIR:-$(xcode-select -p)} ($was)."
 if ! build; then
-    log "Build failed. See the xcodebuild output above."
-    notify "Baton build failed" "See $LOG"
-    warn_if_close
+    if grep -q "No Accounts" "$STATE/last-build.log"; then
+        log "Xcode has no Apple ID signed in. Open Xcode > Settings > Accounts, sign in, then run ios/install.sh --force."
+        notify "Sign in to Xcode" "Xcode on this Mac has no Apple ID, so it can't sign Baton. Open Xcode > Settings > Accounts and sign in. $(standing)"
+    else
+        log "Build failed. See the xcodebuild output above."
+        notify "Baton build failed" "$(standing) See $LOG"
+    fi
     exit 1
 fi
 

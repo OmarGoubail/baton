@@ -35,6 +35,16 @@ You know that expiry is close in three ways:
 
 Renewal needs the Mac awake and logged in, and the phone unlocked once on the same network. `ios/renew/load.sh --remove` stops it.
 
+When it fails, the notification says why:
+
+| Notification | What to do |
+| --- | --- |
+| Sign in to Xcode | Xcode has no Apple ID ("No Accounts"). Open Xcode > Settings > Accounts, sign in, and run `ios/install.sh --force`. |
+| Baton build failed | Read the end of `~/Library/Logs/Baton/install.log`. |
+| Baton needs installing | The build worked but the phone was not reachable. Unlock it on the Mac's network, and run `ios/install.sh --force`. |
+
+The script needs Xcode, not the Command Line Tools. When `xcode-select -p` points at the Command Line Tools, it uses `/Applications/Xcode.app`, or else the highest version of `/Applications/Xcode*.app`. To choose one, set `DEVELOPER_DIR` in `ios/install.env`.
+
 ## Develop
 
 - Simulator: open `ios/Baton.xcodeproj` and run, or `xcodebuild -project ios/Baton.xcodeproj -scheme Baton -destination 'generic/platform=iOS Simulator' build`.
